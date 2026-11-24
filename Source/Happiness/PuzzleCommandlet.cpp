@@ -425,6 +425,9 @@ int32 UPuzzleCommandlet::Main(const FString& Params)
 	const bool bTrace = Mode == TEXT("trace");
 	// -explain: build every hint's explanation (UHint::GetExplanation) and report how many fell back to the plain action
 	const bool bExplain = FParse::Param(Cmd, TEXT("explain"));
+	// -tutorial (with -lesson): replay the lesson tutorial's generated steps (UGamePanelWidget::MakeTutorialHint: one
+	// deduction straight from a clue, the lesson's clues first) and print each step's explanation and move
+	const bool bTutorial = FParse::Param(Cmd, TEXT("tutorial"));
 	bCheckMistakes = FParse::Param(Cmd, TEXT("mistakes"));
 
 	// -dailies=YYYYMMDD:N checks the daily puzzles of N dates from that one, one summary line per date
@@ -632,9 +635,98 @@ int32 UPuzzleCommandlet::Main(const FString& Params)
 			P.m_ExcludedClues = ExcludedClues;
 			P.Init(Seed, Size, Diff);
 		}
+		// A lesson tutorial's own puzzle (its seed and size, no stage): set up as the game sets it up
+		if (bCampaign && Stage < 0 && Seed == UCampaignSubsystem::GetLessonTutorialSeed(Lesson)
+			&& Size == UCampaignSubsystem::GetLessonTutorialSize(Lesson))
+		{
+			UCampaignSubsystem::ApplyLessonTutorialSetup(P, Lesson);
+		}
 		double GenMs = (FPlatformTime::Seconds() - T0) * 1000.0;
 		GenTime += GenMs;
 		const int32 GenErrors = Errors.Count;
+
+		if (bTutorial && bCampaign)
+		{
+			// The tutorial puzzles' icon names by row and icon (UCampaignSubsystem's TutorialIcons)
+			static const TCHAR* const Names[4][4] = { { TEXT("Heart"), TEXT("Triangle"), TEXT("Star"), TEXT("Crescent") },
+				{ TEXT("Dragon"), TEXT("Unicorn"), TEXT("Phoenix"), TEXT("Griffin") },
+				{ TEXT("Butterfly"), TEXT("Bee"), TEXT("Ladybug"), TEXT("Snail") }, { TEXT("Apple"), TEXT("Orange"), TEXT("Pear"), TEXT("Peach") } };
+			const auto Name = [](int32 Row, int32 Icon) { return Row >= 0 && Row < 4 && Icon >= 0 && Icon < 4 ? Names[Row][Icon] : TEXT("?"); };
+			const auto Text = [&Name](const FClueHelp& Help)
+			{
+				FString S;
+				for (const FClueHelpSegment& Seg : Help.Segments)
+				{
+					const FString Piece = Seg.Type == EClueHelpSegementType::Text ? Seg.Text.TrimStartAndEnd()
+						: FString::Printf(TEXT("[%s]"), Name(Seg.IconRow, Seg.IconColumn));
+					S += (S.IsEmpty() || (Seg.Type == EClueHelpSegementType::Text && FString(TEXT(".,;:!?)")).Contains(Piece.Left(1)))
+						? TEXT("") : TEXT(" ")) + Piece;
+				}
+				return S;
+			};
+			const TArray<FPuzzleRow> Start = P.m_Rows;
+			Out += FString::Printf(TEXT("TUTORIAL lesson=%s seed=%d\n"), *LessonName, Seed);
+			// -premoves=e:1:3:0/s:2:2:2 (eliminate / set, row, column, icon; from 0): moves made first, as a tutorial's
+			// hand-written steps make them, so the steps listed are the generated ones that follow them
+			FString PreMoves;
+			if (FParse::Value(Cmd, TEXT("premoves="), PreMoves))
+			{
+				TArray<FString> Moves;
+				PreMoves.ParseIntoArray(Moves, TEXT("/"));
+				for (const FString& Move : Moves)
+				{
+					TArray<FString> Parts;
+					Move.ParseIntoArray(Parts, TEXT(":"));
+					if (Parts.Num() != 4)
+						continue;
+					const int32 MoveRow = FCString::Atoi(*Parts[1]), MoveCol = FCString::Atoi(*Parts[2]), MoveIcon = FCString::Atoi(*Parts[3]);
+					if (Parts[0] == TEXT("s"))
+						P.PlayerSetFinalIcon(MoveRow, MoveCol, MoveIcon, nullptr);
+					else
+						P.PlayerEliminateIcon(MoveRow, MoveCol, MoveIcon, nullptr);
+					Out += FString::Printf(TEXT("  pre %s r%dc%d %s\n"), Parts[0] == TEXT("s") ? TEXT("set") : TEXT("elim"), MoveRow + 1,
+						MoveCol + 1, Name(MoveRow, MoveIcon));
+				}
+			}
+			for (int32 Step = 1; Step <= 40 && !P.IsSolved(); Step++)
+			{
+				UHint* Hint = nullptr;
+				for (const bool bLessonClues : { true, false })
+				{
+					for (UClue* Clue : P.m_Clues)
+					{
+						if (Hint || !Clue || Clue->m_Type == eClueType::Given || Clue->m_Type == eClueType::NotHere
+							|| (Clue->GetCampaignLesson() == (ECampaignLesson)LessonValue) != bLessonClues)
+						{
+							continue;
+						}
+						UHint* H = NewObject<UHint>(&P);
+						if (H->Init(P, *Clue, false))
+						{
+							Hint = H;
+						}
+					}
+				}
+				if (!Hint)
+				{
+					Out += TEXT("  (no step)\n");
+					break;
+				}
+				// The clue as the trace numbers it (C<n>: its place in the puzzle's clues)
+				Out += FString::Printf(TEXT("  %d %s r%dc%d %s | C%d %s | %s\n"), Step, Hint->bSetFinalIcon ? TEXT("set") : TEXT("elim"),
+					Hint->Row + 1, Hint->Col + 1, Name(Hint->Row, Hint->Icon), P.m_Clues.IndexOfByKey(Hint->TheClue),
+					*Hint->TheClue->ToString(), *Text(Hint->GetExplanation()));
+				if (Hint->bSetFinalIcon)
+				{
+					P.PlayerSetFinalIcon(Hint->Row, Hint->Col, Hint->Icon, nullptr);
+				}
+				else
+				{
+					P.PlayerEliminateIcon(Hint->Row, Hint->Col, Hint->Icon, nullptr);
+				}
+			}
+			P.m_Rows = Start;
+		}
 
 		if (bCheckExamples)
 		{

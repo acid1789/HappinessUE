@@ -232,6 +232,8 @@ Tools/puzzle.sh -seed=42 -size=5 -mode=show|trace          # one puzzle in detai
 Tools/puzzle.sh -seeds=1-40 -size=6 -diff=2 -explain -mode=trace   # hint explanations per clue type
 Tools/puzzle.sh -lesson=all -stage=0 -seeds=0-9            # lesson puzzles for every clue type
 Tools/puzzle.sh -lesson=all -campaignmode -stage=6 -seeds=0-4      # campaign puzzles
+Tools/puzzle.sh -lesson=Chain -size=4 -diff=0 -seed=193 -tutorial  # a lesson tutorial's generated steps (C<n>: the clue)
+Tools/puzzle.sh ... -tutorial -premoves=e:2:3:0/s:2:2:2      # the steps after these moves (eliminate/set:row:col:icon, from 0; '/' between)
 Tools/puzzle.sh -seeds=1-50 -size=6 -only=NextTo,Span | -exclude=Chain   # free play clue selection
 ```
 
@@ -438,7 +440,7 @@ What it needs, each learned the hard way:
   `%LOCALAPPDATA%\Apple Computer\MobileDevice\Provisioning Profiles`, and the Apple Development certificate with an
   exportable private key in the PC's CurrentUser\My store. Unreal on Windows always signs manually; Xcode-managed profiles fail.
 - The Xcode app closed on the Mac during builds (the script quits it): it regenerates profiles when the build swaps the
-  keychain list. The Mac builds with Xcode 26.1.1 (`xcode-select`).
+  keychain list. The Mac builds with Xcode 27.2 (`xcode-select`; Xcode 26.1.1 is also installed, as `/Applications/Xcode-26.1.1.app`).
 - `MarketplaceRules.dll`/`.pdb` (the Fab plugins' build rules) copied from `%LOCALAPPDATA%\UnrealEngine\Intermediate\Build\BuildRules`
   to the Mac's `~/Library/Application Support/Epic/UnrealEngine/Intermediate/Build/BuildRules` after each engine update.
 - `OnlineSubsystemGooglePlay` is allowed only on Android/Win64 in `Happiness.uproject` (its engine folder isn't sent to the Mac).

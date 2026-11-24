@@ -258,6 +258,15 @@ public:
 	/** Plays the tutorial puzzle, as the Tutorial button does (also from the mode screen's offer at start) */
 	void PlayTutorial();
 
+	/** Plays Lesson's own tutorial puzzle (UCampaignSubsystem::StartLessonTutorial), as its popup's Tutorial button does
+	 *  (also the tutorial's Repeat at its end) */
+	void PlayLessonTutorial(ECampaignLesson Lesson);
+
+	/** Lesson opened in Lessons mode and its tutorial isn't done (UCampaignSubsystem::IsLessonTutorialDone): asks with
+	 *  ConfirmDialog whether to learn its clue. Yes plays the tutorial; No marks it done, so it isn't asked again
+	 *  (Game Basics asks about Same Column clues) */
+	void OfferLessonTutorial(ECampaignLesson Lesson);
+
 	/** Fired after the screen hides itself via BackButton or Close() */
 	UPROPERTY(BlueprintAssignable, Category = "Campaign Tree")
 	FOnCampaignTreeClosed OnClosed;
@@ -312,6 +321,10 @@ private:
 	/** The Tutorial button: plays the tutorial puzzle (UCampaignSubsystem::StartTutorial) */
 	UFUNCTION()
 	void HandleTutorialRequested();
+
+	/** The lesson popup's Tutorial button: plays that lesson's tutorial puzzle (UCampaignSubsystem::StartLessonTutorial) */
+	UFUNCTION()
+	void HandleLessonTutorialRequested(ECampaignLesson Lesson);
 
 	/** Learn More: the rules, open at the lesson's clue */
 	UFUNCTION()

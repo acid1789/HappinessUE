@@ -2,6 +2,7 @@
 
 #include "HappinessClassic/CampaignProgress.h"
 #include "UI/CompleteLessonsPanel.h"
+#include "UI/ConfirmDialogWidget.h"
 #include "UI/TutorialPanel.h"
 #include "HappinessClassic/CampaignTree.h"
 #include "UI/GameRulesWidget.h"
@@ -575,6 +576,7 @@ void UCampaignTreeWidget::NativeConstruct()
 	{
 		LessonPopup->OnStageChosen.AddUniqueDynamic(this, &UCampaignTreeWidget::HandlePopupStageChosen);
 		LessonPopup->OnLearnMoreRequested.AddUniqueDynamic(this, &UCampaignTreeWidget::HandleLearnMore);
+		LessonPopup->OnTutorialRequested.AddUniqueDynamic(this, &UCampaignTreeWidget::HandleLessonTutorialRequested);
 	}
 
 	if (Tutorial)
@@ -598,6 +600,24 @@ void UCampaignTreeWidget::HandlePopupStageChosen(ECampaignLesson Lesson, int32 S
 void UCampaignTreeWidget::HandleTutorialRequested()
 {
 	PlayTutorial();
+}
+
+void UCampaignTreeWidget::HandleLessonTutorialRequested(ECampaignLesson Lesson)
+{
+	PlayLessonTutorial(Lesson);
+}
+
+void UCampaignTreeWidget::PlayLessonTutorial(ECampaignLesson Lesson)
+{
+	UCampaignSubsystem* Campaign = GetGameInstance() ? GetGameInstance()->GetSubsystem<UCampaignSubsystem>() : nullptr;
+	if (!Campaign || !UCampaignSubsystem::HasLessonTutorial(Lesson) || IsCelebrating() || bCloseAfterCelebration || CloseCountdown >= 0.f)
+	{
+		return;
+	}
+	Campaign->StartLessonTutorial(Lesson);
+	// Played as the lesson's first stage is (Easy, as PlayTutorial does; 3x3, or the tutorial's own size: GetStageSize);
+	// the puzzle is the lesson tutorial's (UCampaignSubsystem::InitPuzzleForPlay)
+	OnLessonStageChosen.Broadcast(Lesson, 0);
 }
 
 void UCampaignTreeWidget::PlayTutorial()
@@ -1321,7 +1341,55 @@ void UCampaignTreeWidget::NotifyNodeClicked(ECampaignLesson Lesson)
 			LessonPopup->ShowLesson(Lesson);
 		}
 		OnLessonSelected.Broadcast(Lesson);
+		OfferLessonTutorial(Lesson);
 	}
+}
+
+void UCampaignTreeWidget::OfferLessonTutorial(ECampaignLesson Lesson)
+{
+	UCampaignSubsystem* Campaign = GetGameInstance() ? GetGameInstance()->GetSubsystem<UCampaignSubsystem>() : nullptr;
+	if (!Campaign || !LessonPopup || UCampaignSubsystem::GetMode() != ECampaignMode::Lessons
+		|| !ULessonPopupWidget::HasTutorial(Lesson) || Campaign->IsLessonTutorialDone(Lesson))
+	{
+		return;
+	}
+	UConfirmDialogWidget* Dialog = WidgetTree ? Cast<UConfirmDialogWidget>(WidgetTree->FindWidget(TEXT("ConfirmDialog"))) : nullptr;
+	if (!Dialog)
+	{
+		return;
+	}
+	// Over the lesson's popup
+	const UCanvasPanelSlot* PopupSlot = Cast<UCanvasPanelSlot>(LessonPopup->Slot);
+	if (UCanvasPanelSlot* DialogSlot = Cast<UCanvasPanelSlot>(Dialog->Slot))
+	{
+		if (PopupSlot && DialogSlot->GetZOrder() <= PopupSlot->GetZOrder())
+		{
+			DialogSlot->SetZOrder(PopupSlot->GetZOrder() + 1);
+		}
+	}
+	// Game Basics teaches the Same Column clue: named for that
+	const FText ClueName = Lesson == ECampaignLesson::VerticalTwo ? NSLOCTEXT("CampaignTree", "SameColumnName", "Same Column")
+		: UCampaignTree::GetLessonDisplayName(Lesson);
+	TWeakObjectPtr<UCampaignTreeWidget> WeakThis(this);
+	Dialog->Ask(FText::Format(NSLOCTEXT("CampaignTree", "LessonTutorialQuestion", "Do you want to learn how to use {0} clues?"),
+		ClueName), FString(),
+		[WeakThis, Lesson]()
+		{
+			if (WeakThis.IsValid())
+			{
+				WeakThis->PlayLessonTutorial(Lesson);
+			}
+		},
+		[WeakThis, Lesson]()
+		{
+			UCampaignSubsystem* Campaign = WeakThis.IsValid() && WeakThis->GetGameInstance()
+				? WeakThis->GetGameInstance()->GetSubsystem<UCampaignSubsystem>() : nullptr;
+			if (Campaign)
+			{
+				Campaign->SetLessonTutorialDone(Lesson);
+			}
+		},
+		NSLOCTEXT("CampaignTree", "LessonTutorialYes", "Yes"), NSLOCTEXT("CampaignTree", "LessonTutorialNo", "No"));
 }
 
 UButton* UCampaignTreeWidget::FindNode(ECampaignLesson Lesson) const

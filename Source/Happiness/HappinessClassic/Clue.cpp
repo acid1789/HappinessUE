@@ -4336,8 +4336,10 @@ bool UClue::GetHintActionConstraint(UPuzzle& P, bool& bSetFinalIcon, int& iRow, 
 	int Rows[3], Icons[3];
 	GetSlots(P, Rows, Icons);
 
-	// Prefer placing an icon when the clue leaves it only one column
-	for (int s = 0; s < 3; s++)
+	// Prefer placing an icon when the clue leaves it only one column (not All Apart: it only ever rules icons out, the
+	// placement following on the board)
+	const bool bOnlyEliminates = m_Type == eClueType::Horizontal && m_HorizontalType == eHorizontalType::AllApart;
+	for (int s = 0; s < 3 && !bOnlyEliminates; s++)
 	{
 		if (Rows[s] < 0)
 			continue;

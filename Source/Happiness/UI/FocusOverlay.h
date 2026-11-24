@@ -98,6 +98,11 @@ public:
 	/** SetInputWindow is on, this is on screen and Position (desktop space) is on none of its widgets */
 	bool ShouldDropInput(const FVector2D& ScreenPosition) const;
 
+	/** Presses in the input window only with this button (a mouse button); none: any. SetInputWindow clears it */
+	void SetInputWindowButton(const FKey& Button);
+	/** A press with Button is dropped: SetInputWindowButton's is another, while the window is on and this on screen */
+	bool ShouldDropButton(const FKey& Button) const;
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
@@ -128,6 +133,7 @@ private:
 
 	/** SetInputWindow's widgets, and the preprocessor that drops input elsewhere while there are some */
 	TArray<TWeakObjectPtr<UWidget>> InputWindow;
+	FKey InputWindowButton;
 	TSharedPtr<FFocusInputFilter> InputFilter;
 	void StopInputFilter();
 

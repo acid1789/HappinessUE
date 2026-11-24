@@ -53,6 +53,8 @@ bool UHint::Init(UPuzzle& P, UClue& C, bool bPreferPlacement)
 
 	const bool bOwnSet = bSetFinalIcon;
 	const int OwnRow = Row, OwnCol = Col, OwnIcon = Icon;
+	// An All Apart clue only ever rules icons out: placing one is what follows on the board, never the clue's own step
+	const bool bOnlyEliminates = C.m_Type == eClueType::Horizontal && C.m_HorizontalType == eHorizontalType::AllApart;
 
 	if (bPreferPlacement)
 	{
@@ -61,35 +63,6 @@ bool UHint::Init(UPuzzle& P, UClue& C, bool bPreferPlacement)
 		TArray<int> ClueSlotRows, ClueSlotIcons;
 		C.GetRows(ClueSlotRows);
 		C.GetIcons(&P, ClueSlotIcons);
-		if (!bSetFinalIcon && C.m_Type == eClueType::Horizontal && C.m_HorizontalType == eHorizontalType::AllApart && ClueSlotIcons.Num() >= 3)
-		{
-			TArray<TArray<int>> Columns;
-			for (int Slot = 0; Slot < 3; Slot++)
-			{
-				TArray<int> Can;
-				for (int c = 0; c < P.m_iSize; c++)
-					if (P.m_Rows[ClueSlotRows[Slot]].m_Cells[c].m_bValues[ClueSlotIcons[Slot]])
-						Can.Add(c);
-				Columns.Add(Can);
-			}
-			for (int Slot = 0; Slot < 3 && !bSetFinalIcon; Slot++)
-			{
-				const TArray<int> Pair = ApartPairColumns(C, Columns, (Slot + 1) % 3, (Slot + 2) % 3);
-				if (Pair.Num() != 2 || Columns[Slot].Num() < 2)
-					continue;
-				TArray<int> Left = Columns[Slot];
-				Left.Remove(Pair[0]);
-				Left.Remove(Pair[1]);
-				if (Left.Num() == 1)
-				{
-					bSetFinalIcon = true;
-					Row = ClueSlotRows[Slot];
-					Col = Left[0];
-					Icon = ClueSlotIcons[Slot];
-				}
-			}
-		}
-
 		const TArray<int> Together = GetTogetherSlots(C);
 		if (Together.Num() >= 2 && !bSetFinalIcon)
 		{
@@ -180,8 +153,9 @@ bool UHint::Init(UPuzzle& P, UClue& C, bool bPreferPlacement)
 					if (Board[r].m_Cells[c].m_bValues[v] && !P.m_Rows[r].m_Cells[c].m_bValues[v])
 						Removed.Add(FIntVector(r, c, v));
 
-		// An icon of the clue that's now down to one column: place it (unless the clue's own action already places one)
-		for (int i = 0; i < Before.Num() && !bSetFinalIcon; i++)
+		// An icon of the clue that's now down to one column: place it (unless the clue's own action already places one,
+		// or the clue only eliminates)
+		for (int i = 0; i < Before.Num() && !bSetFinalIcon && !bOnlyEliminates; i++)
 		{
 			int Only = -1;
 			if (ClueRows[i] >= 0 && Before[i] > 1 && CountColumns(ClueRows[i], ClueIcons[i], &Only) == 1)
@@ -1401,17 +1375,34 @@ FClueHelp UHint::GetExplanation()
 					// Both kinds of column: "If [M] is in column 5, [O] is next to it, so [S] can't be next to it too. If it's in
 					// column 1, [O] can't be next to it, so [S] has to be. Either way, [S] can't be here". One kind: "[M] can
 					// only be in column 3, where [O] is next to it, so [S] can't be next to it too, and can't be here"
+					// The subject here takes a column the main icon could have (the same row): those columns hold only with the
+					// subject here, so say so. "If [Frog] were here, [Snail] could only be in column 3, where [Bomb] is next to
+					// it, so [Frog] couldn't be next to it too. [Frog] can't be here"
 					const bool bBoth = BothCols.Num() > 0 && NeitherCols.Num() > 0;
+					const bool bTaken = SlotRows[MainSlot] == Row && CanMain.Contains(Col);
+					if (bTaken)
+					{
+						Help.AddText(TEXT("If"));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("were here,"));
+						if (bBoth)
+						{
+							Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
+							Help.AddText(TEXT("couldn't be here too."));
+						}
+					}
 					if (BothCols.Num() > 0)
 					{
 						if (bBoth)
 							Help.AddText(TEXT("If"));
 						Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
-						Help.AddText((bBoth ? TEXT("is in ") : TEXT("can only be in ")) + Columns(BothCols) + (bBoth ? TEXT(",") : TEXT(", where")));
+						Help.AddText((bBoth ? TEXT("is in ") : bTaken ? TEXT("could only be in ") : TEXT("can only be in ")) + Columns(BothCols)
+							+ (bBoth ? TEXT(",") : TEXT(", where")));
 						Help.AddIcon(SlotRows[OtherSlot], SlotIcons[OtherSlot]);
 						Help.AddText(TEXT("is next to it, so"));
 						Help.AddIcon(Row, Icon);
-						Help.AddText(bBoth ? TEXT("can't be next to it too.") : TEXT("can't be next to it too, and can't be here"));
+						Help.AddText(bBoth ? TEXT("can't be next to it too.")
+							: bTaken ? TEXT("couldn't be next to it too.") : TEXT("can't be next to it too, and can't be here"));
 					}
 					if (NeitherCols.Num() > 0)
 					{
@@ -1420,16 +1411,22 @@ FClueHelp UHint::GetExplanation()
 						else
 						{
 							Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
-							Help.AddText(FString::Printf(TEXT("can only be in %s, where"), *Columns(NeitherCols)));
+							Help.AddText((bTaken ? TEXT("could only be in ") : TEXT("can only be in ")) + Columns(NeitherCols) + TEXT(", where"));
 						}
 						Help.AddIcon(SlotRows[OtherSlot], SlotIcons[OtherSlot]);
 						Help.AddText(TEXT("can't be next to it, so"));
 						Help.AddIcon(Row, Icon);
-						Help.AddText(bBoth ? TEXT("has to be.") : TEXT("has to be next to it, and can't be here"));
+						Help.AddText(bBoth ? TEXT("has to be.")
+							: bTaken ? TEXT("would have to be next to it, but it wouldn't be.") : TEXT("has to be next to it, and can't be here"));
 					}
 					if (bBoth)
 					{
 						Help.AddText(TEXT("Either way,"));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("can't be here"));
+					}
+					else if (bTaken)
+					{
 						Help.AddIcon(Row, Icon);
 						Help.AddText(TEXT("can't be here"));
 					}
@@ -1576,33 +1573,6 @@ FClueHelp UHint::GetExplanation()
 					}
 					bExplained = true;
 				}
-			}
-		}
-
-		// All Apart: the other two can only be in the same two columns, so they take both; this is the column left
-		// "[Cupcake] and [Cowboy Hat] can only be in columns 1 and 3, so [Bear] goes here"
-		if (!bExplained && SlotRows.Num() == 3 && TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::AllApart)
-		{
-			TArray<TArray<int>> Columns;
-			for (int Slot = 0; Slot < 3; Slot++)
-				Columns.Add(Possible(SlotRows[Slot], SlotIcons[Slot]));
-			const int A = (Subject + 1) % 3, B = (Subject + 2) % 3;
-			const TArray<int> Pair = ApartPairColumns(*TheClue, Columns, A, B);
-			TArray<int> Left = Columns[Subject];
-			if (Pair.Num() == 2)
-			{
-				Left.Remove(Pair[0]);
-				Left.Remove(Pair[1]);
-			}
-			if (Pair.Num() == 2 && Left.Num() == 1 && Left[0] == Col)
-			{
-				Help.AddIcon(SlotRows[A], SlotIcons[A]);
-				Help.AddText(TEXT("and"));
-				Help.AddIcon(SlotRows[B], SlotIcons[B]);
-				Help.AddText(FString::Printf(TEXT("can only be in %s, so"), *ColumnPair(Pair)));
-				Help.AddIcon(Row, Icon);
-				Help.AddText(TEXT("goes here"));
-				bExplained = true;
 			}
 		}
 

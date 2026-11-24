@@ -284,7 +284,7 @@ public:
 
 	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& Event) override
 	{
-		const bool bDrop = Drops(Event);
+		const bool bDrop = DropsPress(Event);
 		const uint64 Pointer = (uint64(Event.GetUserIndex()) << 32) | Event.GetPointerIndex();
 		if (bDrop)
 		{
@@ -301,7 +301,7 @@ public:
 
 	virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& Event) override
 	{
-		return Drops(Event);
+		return DropsPress(Event);
 	}
 
 	virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& Event,
@@ -316,6 +316,12 @@ private:
 	bool Drops(const FPointerEvent& Event) const
 	{
 		return Overlay.IsValid() && Overlay->ShouldDropInput(Event.GetScreenSpacePosition());
+	}
+
+	/** A press: outside the window, or (SetInputWindowButton) with another button */
+	bool DropsPress(const FPointerEvent& Event) const
+	{
+		return Drops(Event) || (Overlay.IsValid() && Overlay->ShouldDropButton(Event.GetEffectingButton()));
 	}
 
 	TWeakObjectPtr<const UFocusOverlay> Overlay;
@@ -336,6 +342,7 @@ TSharedRef<SWidget> UFocusOverlay::RebuildWidget()
 void UFocusOverlay::SetInputWindow(const TArray<UWidget*>& Widgets)
 {
 	InputWindow.Reset();
+	InputWindowButton = FKey();
 	for (UWidget* Widget : Widgets)
 	{
 		if (Widget)
@@ -373,6 +380,18 @@ bool UFocusOverlay::ShouldDropInput(const FVector2D& ScreenPosition) const
 		}
 	}
 	return true;
+}
+
+void UFocusOverlay::SetInputWindowButton(const FKey& Button)
+{
+	InputWindowButton = Button;
+}
+
+bool UFocusOverlay::ShouldDropButton(const FKey& Button) const
+{
+	// As ShouldDropInput: only while the window is on and this is on screen
+	return InputWindowButton.IsValid() && Button != InputWindowButton && InputWindow.Num() > 0 && MyOverlay.IsValid()
+		&& Now() - MyOverlay->LastPaintTime <= .25;
 }
 
 void UFocusOverlay::StopInputFilter()

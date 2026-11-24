@@ -296,6 +296,13 @@ int32 UCampaignSubsystem::GetMaxPuzzleScore()
 
 int32 UCampaignSubsystem::GetStageSize(int32 Stage)
 {
+	// A lesson tutorial about to be set up is played as the lesson's first stage (WBP_GameSelect's OnLessonStageChosen
+	// sizes the puzzle with this), at its own size (4x4 for Between, Chain and Either Neighbor)
+	const UCampaignSubsystem* Campaign = Instance.Get();
+	if (Stage == 0 && Campaign && Campaign->bTutorialPending && Campaign->TutorialLesson.IsSet())
+	{
+		return GetLessonTutorialSize(Campaign->TutorialLesson.GetValue());
+	}
 	return GetStageSizeFor(GetMode(), Stage);
 }
 
@@ -812,6 +819,21 @@ void UCampaignSubsystem::InitPuzzleForPlay(const UObject* WorldContextObject, UP
 		Campaign->bPlayingTutorial = Campaign->bTutorialPending;
 		Campaign->bTutorialPending = false;
 	}
+	if (Campaign && Campaign->bPlayingTutorial && Campaign->TutorialLesson.IsSet())
+	{
+		// A lesson's tutorial: its fixed puzzle, made as the lesson's first stage (3x3 Easy) makes its puzzles
+		Campaign->TutorialStarts++;
+		const ECampaignLesson Lesson = Campaign->TutorialLesson.GetValue();
+		if (!Puzzle->InitCampaign(GetLessonTutorialSeed(Lesson), GetLessonTutorialSize(Lesson),
+			GetStageDifficultyFor(ECampaignMode::Lessons, 0), Lesson))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Lesson tutorial: seed %d makes no puzzle for lesson %d"), GetLessonTutorialSeed(Lesson), int32(Lesson));
+		}
+		ApplyLessonTutorialSetup(*Puzzle, Lesson);
+		Puzzle->GetRating();
+		UPuzzleSlotSubsystem::NotePuzzleStarted(WorldContextObject);
+		return;
+	}
 	if (Campaign && Campaign->bPlayingTutorial)
 	{
 		Campaign->TutorialStarts++;
@@ -886,16 +908,17 @@ bool UCampaignSubsystem::IsPlayingLesson(const UObject* WorldContextObject)
 namespace
 {
 	/** The tutorial's icons, a row each: sets from Icons/Basic by Id (whether or not the player has unlocked them),
-	 *  then TutorialSize of their icons by Id */
+	 *  then their icons by Id. A 3x3 tutorial uses the first three of each of the first three; a 4x4 one all of them */
 	struct FTutorialIconRow
 	{
 		const TCHAR* Set;
-		const TCHAR* Icons[UCampaignSubsystem::TutorialSize];
+		const TCHAR* Icons[UCampaignSubsystem::MaxTutorialSize];
 	};
-	const FTutorialIconRow TutorialIcons[UCampaignSubsystem::TutorialSize] = {
-		{ TEXT("MasterRewardGems"), { TEXT("Heart"), TEXT("Triangle"), TEXT("Star") } },
-		{ TEXT("MythicalCreatures"), { TEXT("Dragon"), TEXT("Unicorn"), TEXT("Phoenix") } },
-		{ TEXT("GardenVisitors"), { TEXT("Butterfly"), TEXT("Bee"), TEXT("Ladybug") } },
+	const FTutorialIconRow TutorialIcons[UCampaignSubsystem::MaxTutorialSize] = {
+		{ TEXT("MasterRewardGems"), { TEXT("Heart"), TEXT("Triangle"), TEXT("Star"), TEXT("Crescent") } },
+		{ TEXT("MythicalCreatures"), { TEXT("Dragon"), TEXT("Unicorn"), TEXT("Phoenix"), TEXT("Griffin") } },
+		{ TEXT("GardenVisitors"), { TEXT("Butterfly"), TEXT("Bee"), TEXT("Ladybug"), TEXT("Snail") } },
+		{ TEXT("Fruits"), { TEXT("Apple"), TEXT("Orange"), TEXT("Pear"), TEXT("Peach") } },
 	};
 
 	/** Fills one of PC_Happiness's string (or name) arrays */
@@ -928,7 +951,66 @@ void UCampaignSubsystem::StartTutorial()
 	UDailySubsystem::StopDaily(this);
 	EndLessonSession();
 	bTutorialPending = true;
+	TutorialLesson.Reset();
 	SetPuzzleIcons(true);
+}
+
+void UCampaignSubsystem::StartLessonTutorial(ECampaignLesson Lesson)
+{
+	if (!HasLessonTutorial(Lesson))
+	{
+		return;
+	}
+	StartTutorial();
+	TutorialLesson = Lesson;
+	if (GetLessonTutorialSize(Lesson) != TutorialSize)
+	{
+		SetPuzzleIcons(true, GetLessonTutorialSize(Lesson));
+	}
+}
+
+void UCampaignSubsystem::ApplyLessonTutorialSetup(UPuzzle& Puzzle, ECampaignLesson Lesson)
+{
+	if (Lesson == ECampaignLesson::EitherOr)
+	{
+		Puzzle.AddGiven(2, 2);	// the bee (seed 12)
+	}
+}
+
+int32 UCampaignSubsystem::GetLessonTutorialSize(ECampaignLesson Lesson)
+{
+	return Lesson == ECampaignLesson::Between || Lesson == ECampaignLesson::Chain || Lesson == ECampaignLesson::NextToEitherOr
+		? MaxTutorialSize : GetStageSizeFor(ECampaignMode::Lessons, 0);
+}
+
+int32 UCampaignSubsystem::GetLessonTutorialSeed(ECampaignLesson Lesson)
+{
+	switch (Lesson)
+	{
+		// Each lesson's 3x3 Easy first stage puzzle, from seeds 1-40 (Tools/puzzle.sh -lesson=<Lesson> -size=3 -diff=0
+		// -seeds=1-40 -mode=trace): the first hint from the lesson's clue (EitherOr has none: there the second), and as
+		// many of the hints from it as there can be
+		case ECampaignLesson::VerticalTwo:		return 10;
+		case ECampaignLesson::VerticalThree:	return 27;
+		case ECampaignLesson::NextTo:			return 1041;	// no ruled-out icons, one given; five Next To eliminations, then two placements from its one vertical clue (seeds 1-3000)
+		case ECampaignLesson::DirectlyLeftOf:	return 14;
+		case ECampaignLesson::Span:				return 8;
+		case ECampaignLesson::Edge:				return 32;
+		case ECampaignLesson::TwoNot:			return 23;
+		case ECampaignLesson::ThreeNot:			return 10;
+		case ECampaignLesson::NotNextTo:		return 13;
+		case ECampaignLesson::SpanNotSide:		return 6;
+		case ECampaignLesson::Gap:				return 11;
+		case ECampaignLesson::SpanNotMid:		return 9;
+		case ECampaignLesson::LeftOf:			return 8;
+		case ECampaignLesson::NotLeftOf:		return 30;
+		case ECampaignLesson::Between:			return 88;	// 4x4 (GetLessonTutorialSize): every one of its 12 steps from a Between clue, the first two the star out of the end columns (seeds 1-300)
+		case ECampaignLesson::Chain:			return 193;	// 4x4 (GetLessonTutorialSize): every one of its 11 steps from a Chain clue, the shortest such (seeds 1-300)
+		case ECampaignLesson::AllApart:			return 14;
+		case ECampaignLesson::EitherOr:			return 12;
+		case ECampaignLesson::NextToEitherOr:	return 1205;	// 4x4 (GetLessonTutorialSize): every one of its 13 steps from a Next To Either clue, the first a plain elimination (seeds 1-5000)
+		default:								return INDEX_NONE;
+	}
 }
 
 void UCampaignSubsystem::SetTutorialCompleted()
@@ -940,19 +1022,26 @@ void UCampaignSubsystem::SetTutorialCompleted()
 	}
 }
 
-void UCampaignSubsystem::SetPuzzleIcons(bool bTutorial) const
+void UCampaignSubsystem::SetLessonTutorialDone(ECampaignLesson Lesson)
+{
+	if (!Data.LessonTutorialsDone.Contains(Lesson))
+	{
+		Data.LessonTutorialsDone.Add(Lesson);
+		Save();
+	}
+}
+
+void UCampaignSubsystem::SetPuzzleIcons(bool bTutorial, int32 Size) const
 {
 	UObject* PC = GetGameInstance() ? UGameplayStatics::GetPlayerController(GetGameInstance()->GetWorld(), 0) : nullptr;
 	TArray<FString> Sets, Icons;
-	if (bTutorial)
+	Size = FMath::Clamp(Size, 1, MaxTutorialSize);
+	for (int32 Row = 0; bTutorial && Row < Size; Row++)
 	{
-		for (const FTutorialIconRow& Row : TutorialIcons)
+		Sets.Add(TutorialIcons[Row].Set);
+		for (int32 Icon = 0; Icon < Size; Icon++)
 		{
-			Sets.Add(Row.Set);
-			for (const TCHAR* Icon : Row.Icons)
-			{
-				Icons.Add(Icon);
-			}
+			Icons.Add(TutorialIcons[Row].Icons[Icon]);
 		}
 	}
 	SetStringArray(PC, TEXT("HappinessIconSets"), Sets);
@@ -975,6 +1064,7 @@ void UCampaignSubsystem::ForgetTutorialIcons()
 	{
 		bTutorialPending = false;
 		bPlayingTutorial = false;
+		TutorialLesson.Reset();
 		SetPuzzleIcons(false);
 	}
 }
@@ -983,6 +1073,18 @@ bool UCampaignSubsystem::IsPlayingTutorial(const UObject* WorldContextObject)
 {
 	const UCampaignSubsystem* Campaign = Get(WorldContextObject);
 	return Campaign && Campaign->bPlayingTutorial;
+}
+
+bool UCampaignSubsystem::IsPlayingMainTutorial(const UObject* WorldContextObject)
+{
+	const UCampaignSubsystem* Campaign = Get(WorldContextObject);
+	return Campaign && Campaign->bPlayingTutorial && !Campaign->TutorialLesson.IsSet();
+}
+
+TOptional<ECampaignLesson> UCampaignSubsystem::GetPlayingLessonTutorial(const UObject* WorldContextObject)
+{
+	const UCampaignSubsystem* Campaign = Get(WorldContextObject);
+	return Campaign && Campaign->bPlayingTutorial ? Campaign->TutorialLesson : TOptional<ECampaignLesson>();
 }
 
 int32 UCampaignSubsystem::GetTutorialStarts(const UObject* WorldContextObject)

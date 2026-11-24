@@ -199,6 +199,9 @@ public:
 	UFUNCTION(BlueprintCallable)
 	bool InitCampaign(int Seed, int Size, int Difficulty, ECampaignLesson Lesson, bool bAllClueTypes = false, int Candidates = 1);
 
+	// One more given: the solution's icon in this cell, placed now and on every reset (a lesson tutorial's set-up)
+	void AddGiven(int Row, int Col);
+
 	// False for lessons that can't be played at this size (Given is never playable)
 	UFUNCTION(BlueprintCallable, BlueprintPure)
 	static bool IsLessonAvailable(ECampaignLesson Lesson, int Size);

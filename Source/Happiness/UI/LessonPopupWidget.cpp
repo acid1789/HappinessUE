@@ -474,6 +474,23 @@ void ULessonPopupWidget::BuildNotebookLayout()
 	}
 	ViewSwitchButton->OnClicked.AddUniqueDynamic(this, &ULessonPopupWidget::HandleViewSwitchClicked);
 	Place(ViewSwitchButton, FVector2D(295, 425), FVector2D(250, 80), 2);
+	// The Tutorial button, in the same place: Lessons only (the switch is Campaign's), so the two never show together
+	TutorialButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("TutorialButton"));
+	TutorialLabel = WidgetTree->ConstructWidget<UTextBlock>();
+	TutorialButton->SetStyle(NotebookButtonStyle(false));
+	TutorialButton->SetBackgroundColor(FLinearColor::White);
+	TutorialButton->SetCursor(EMouseCursor::Hand);
+	TutorialLabel->SetFont(FSlateFontInfo(NotebookFont, 30));
+	TutorialLabel->SetColorAndOpacity(NotebookInk);
+	TutorialLabel->SetJustification(ETextJustify::Center);
+	TutorialLabel->SetText(LOCTEXT("Tutorial", "Tutorial"));
+	if (UButtonSlot* TutorialSlot = Cast<UButtonSlot>(TutorialButton->AddChild(TutorialLabel)))
+	{
+		TutorialSlot->SetHorizontalAlignment(HAlign_Center);
+		TutorialSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	TutorialButton->OnClicked.AddUniqueDynamic(this, &ULessonPopupWidget::HandleTutorialClicked);
+	Place(TutorialButton, FVector2D(295, 425), FVector2D(250, 80), 2);
 
 	PlayTimeText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("PlayTimeText"));
 	PlayTimeText->SetFont(FSlateFontInfo(NotebookFont, 26));
@@ -1023,6 +1040,10 @@ void ULessonPopupWidget::Refresh()
 	{
 		ViewSwitchLabel->SetText(bMaster ? LOCTEXT("NormalView", "Normal") : LOCTEXT("MasterView", "Master"));
 	}
+	if (TutorialButton)
+	{
+		TutorialButton->SetVisibility(!bCampaignMode && HasTutorial(Lesson) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
 
 	const int32 FirstMaster = UCampaignSubsystem::GetFirstMasterStage();
 	for (int32 i = 0; i < MasterButtons.Num(); i++)
@@ -1079,6 +1100,18 @@ void ULessonPopupWidget::HandleViewSwitchClicked()
 	bNormalView = !bNormalView;
 	UGameplayStatics::PlaySound2D(this, LoadObject<USoundBase>(nullptr, TEXT("/Game/General/Audio/Cues/MenuAccept.MenuAccept")));
 	Refresh();
+}
+
+bool ULessonPopupWidget::HasTutorial(ECampaignLesson InLesson)
+{
+	return UCampaignSubsystem::HasLessonTutorial(InLesson);
+}
+
+void ULessonPopupWidget::HandleTutorialClicked()
+{
+	if (CollapseElapsed >= 0.f || !HasTutorial(Lesson)) return;
+	UGameplayStatics::PlaySound2D(this, LoadObject<USoundBase>(nullptr, TEXT("/Game/General/Audio/Cues/MenuAccept.MenuAccept")));
+	OnTutorialRequested.Broadcast(Lesson);
 }
 
 void ULessonPopupWidget::HandleCloseClicked()

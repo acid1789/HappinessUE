@@ -155,6 +155,11 @@ struct FCampaignSaveData
 	 *  again at start) */
 	UPROPERTY(SaveGame)
 	bool bTutorialCompleted = false;
+
+	/** Lessons whose own tutorial was played to its end, or turned down when the lesson first opened (it isn't offered
+	 *  again; its popup's Tutorial button still plays it) */
+	UPROPERTY(SaveGame)
+	TArray<ECampaignLesson> LessonTutorialsDone;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnCampaignProgressChanged);
@@ -474,9 +479,47 @@ public:
 	/** Marks the tutorial completed (or turned down) and saves */
 	void SetTutorialCompleted();
 
-	/** The puzzle being played is the tutorial puzzle (StartTutorial); any other puzzle set up ends it */
+	/** Lesson's own tutorial was played to its end, or turned down when the lesson first opened (saved): opening the
+	 *  lesson no longer offers it (UCampaignTreeWidget::OfferLessonTutorial) */
+	bool IsLessonTutorialDone(ECampaignLesson Lesson) const { return Data.LessonTutorialsDone.Contains(Lesson); }
+	/** Marks Lesson's tutorial done and saves */
+	void SetLessonTutorialDone(ECampaignLesson Lesson);
+
+	/**
+	 * A lesson's own tutorial (the lesson popup's Tutorial button): the next puzzle set up is that lesson's tutorial
+	 * puzzle, a fixed one (GetLessonTutorialSeed) made as the lesson's first stage makes its puzzles (InitCampaign, 3x3
+	 * Easy: the lesson's clue and the ones learned before it), with the tutorial's icons. Otherwise as StartTutorial.
+	 * Only for a lesson that has one (HasLessonTutorial).
+	 */
+	void StartLessonTutorial(ECampaignLesson Lesson);
+
+	/** The lesson has its own tutorial puzzle (every lesson in the tree) */
+	static bool HasLessonTutorial(ECampaignLesson Lesson) { return GetLessonTutorialSeed(Lesson) != INDEX_NONE; }
+
+	/**
+	 * A lesson tutorial's InitCampaign seed (given straight to it, not through GetGenerationSeed), or INDEX_NONE if the
+	 * lesson has none. Check one with Tools/puzzle.sh -lesson=<Lesson> -size=3 -diff=0 -seed=<seed> -mode=trace.
+	 * Game Basics, seed 10: three Same Column clues, one icon given and two "not here"s; every one of its five solve
+	 * steps comes from a Same Column clue. The others' are listed in the .cpp.
+	 */
+	static int32 GetLessonTutorialSeed(ECampaignLesson Lesson);
+	/** A lesson tutorial's puzzle size: the lesson's first stage's (3), but 4 for Between, Chain and Either Neighbor (they can't be taught
+	 *  in three columns); at most MaxTutorialSize */
+	static int32 GetLessonTutorialSize(ECampaignLesson Lesson);
+	/** A lesson tutorial's puzzle, once made from its seed: any icons it starts with placed beyond the puzzle's own
+	 *  givens (Either Or: the bee in column 3, which its Gap clue would otherwise make the first step) */
+	static void ApplyLessonTutorialSetup(UPuzzle& Puzzle, ECampaignLesson Lesson);
+
+	/** The puzzle being played is a tutorial puzzle, the main one (StartTutorial) or a lesson's (StartLessonTutorial);
+	 *  any other puzzle set up ends it */
 	UFUNCTION(BlueprintPure, Category = "Campaign", meta = (WorldContext = "WorldContextObject"))
 	static bool IsPlayingTutorial(const UObject* WorldContextObject);
+
+	/** The puzzle being played is the main tutorial puzzle (StartTutorial), whose steps UGamePanelWidget walks through */
+	static bool IsPlayingMainTutorial(const UObject* WorldContextObject);
+
+	/** The lesson whose tutorial is being played (StartLessonTutorial); unset otherwise, the main tutorial included */
+	static TOptional<ECampaignLesson> GetPlayingLessonTutorial(const UObject* WorldContextObject);
 
 	/** How many times the tutorial puzzle has been set up this session: a new number is a new start of it */
 	static int32 GetTutorialStarts(const UObject* WorldContextObject);
@@ -487,6 +530,8 @@ public:
 	 *  -only=VerticalTwo,Span,TwoNot -mode=trace). The tutorial's steps (UGamePanelWidget) follow its solve. */
 	static constexpr int32 TutorialSeed = 129;
 	static constexpr int32 TutorialSize = 3;
+	/** The tutorial icons there are (TutorialIcons): this many sets of this many icons, for the 4x4 lesson tutorials */
+	static constexpr int32 MaxTutorialSize = 4;
 	static constexpr int32 TutorialDifficulty = 0;
 
 	/** Ends any lesson session; call when a classic game is started. Also drops the tutorial's icons
@@ -532,10 +577,12 @@ private:
 	bool bTutorialPending = false;
 	bool bPlayingTutorial = false;
 	int32 TutorialStarts = 0;
+	/** The pending or playing tutorial is this lesson's (StartLessonTutorial); unset for the main tutorial */
+	TOptional<ECampaignLesson> TutorialLesson;
 
-	/** Puts the tutorial's icons (or, bTutorial false, none) in PC_Happiness's puzzle icons (HappinessIconSets, set
-	 *  Ids; HappinessIcons, TutorialSize icon Ids per set), which PlayHappiness's SelectRandomIconSets uses when set */
-	void SetPuzzleIcons(bool bTutorial) const;
+	/** Puts the tutorial's icons (or, bTutorial false, none) in PC_Happiness's puzzle icons (HappinessIconSets, Size set
+	 *  Ids; HappinessIcons, Size icon Ids per set), which PlayHappiness's SelectRandomIconSets uses when set */
+	void SetPuzzleIcons(bool bTutorial, int32 Size = TutorialSize) const;
 
 	/** After the tutorial puzzle, before another puzzle is set up: its icons mustn't carry over into that one */
 	void ForgetTutorialIcons();

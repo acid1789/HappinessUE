@@ -48,6 +48,7 @@ TArray<FText> UMenuTipsWidget::GetWrittenTips()
 		LOCTEXT("FreePlayIcons", "You can choose which clues are used on a puzzle in Free Play."),
 		LOCTEXT("ClueInfo", "Tapping on a clue shows a description of what the clue means."),
 		LOCTEXT("ShowTips", "Tips can be disabled in the options."),
+		LOCTEXT("Replay", "You can replay Lesson and Campaign stages as many times as you want."),
 	};
 }
 

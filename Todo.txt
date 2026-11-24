@@ -20,9 +20,7 @@ IPad: 2256 x 1488
 --- Design Tasks ---
 
 --- Claude tasks ---
-Glossary
-Package Size
-XCode 27
+Hint pass: review every hint explanation (Hint.cpp) for wording that states a hypothetical as fact or skips a step (e.g. Next To Either's "can only be in column 3" that held only with the tested icon in its cell)
 
 --- Codex Tasks ---
 
@@ -65,10 +63,3 @@ Icon Sets (non-consumable):
 
 --- Category Ideas ---
 
-
---- App Store Shots ---
-Main Menu - Tripple Digit Level, all Masters unlocked, ads removed
-Game Basics Lesson - Nothing completed
-Free Play
-Gameplay - Free Play, All Clues, 6x6 puzzle
-Icon Sets - Vehicles - Tools at the top

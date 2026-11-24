@@ -14,7 +14,7 @@ class UTexture2D;
 /**
  * Compact, content-sized reading plaque for the currently selected clue. While no clue is selected it shows the
  * tips instead (UMenuTipsWidget's pool), one at a time, changing every TipSeconds with a short fade, unless the
- * Show Tips option is off.
+ * Show Tips option is off or a tutorial is playing.
  */
 UCLASS(Abstract)
 class HAPPINESS_API UClueDescriptionWidget : public UUserWidget

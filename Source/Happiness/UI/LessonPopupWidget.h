@@ -32,6 +32,7 @@ class UFireworksWidget;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLessonStageChosen, ECampaignLesson, Lesson, int32, Stage);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLessonPopupClosed);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLessonLearnMoreRequested, ECampaignLesson, Lesson);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLessonTutorialRequested, ECampaignLesson, Lesson);
 
 /** Small line-art symbols used by the notebook's live action buttons. */
 UCLASS()
@@ -161,6 +162,13 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Lesson Popup")
 	FOnLessonLearnMoreRequested OnLearnMoreRequested;
 
+	/** The Tutorial button (Lessons only, where Campaign has the Normal / Master switch): the tree plays the lesson's tutorial */
+	UPROPERTY(BlueprintAssignable, Category = "Lesson Popup")
+	FOnLessonTutorialRequested OnTutorialRequested;
+
+	/** The lesson has a tutorial (UCampaignSubsystem::HasLessonTutorial), so its popup shows the Tutorial button */
+	static bool HasTutorial(ECampaignLesson InLesson);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lesson Popup")
 	FVector2D StageButtonSize = FVector2D(150.f, 60.f);
 
@@ -253,6 +261,11 @@ private:
 	/** The switch, made in BuildNotebookLayout; its label names the track it switches to: "Normal" on Master, "Master" on Normal (Refresh) */
 	UPROPERTY(Transient) TObjectPtr<UButton> ViewSwitchButton;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ViewSwitchLabel;
+	/** The Tutorial button, made in BuildNotebookLayout in the switch's place; shown in Lessons for a lesson that has one (HasTutorial) */
+	UFUNCTION()
+	void HandleTutorialClicked();
+	UPROPERTY(Transient) TObjectPtr<UButton> TutorialButton;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TutorialLabel;
 	/** The player switched a Master Mode clue back to its normal (Campaign) stages. Back to Master when a clue is
 	 *  opened from the tree (ShowLesson); kept when the popup comes back after a puzzle (ShowLessonAfterPuzzle). */
 	bool bNormalView = false;

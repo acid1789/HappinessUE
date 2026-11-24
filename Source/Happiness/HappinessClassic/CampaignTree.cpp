@@ -106,17 +106,17 @@ FText UCampaignTree::GetLessonDescription(ECampaignLesson Lesson)
 		case ECampaignLesson::SpanNotSide:
 			return LOCTEXT("SpanNotSideDesc", "The middle icon has one icon directly beside it on one side, and the crossed-out icon is not beside it on the other side.");
 		case ECampaignLesson::Gap:
-			return LOCTEXT("GapDesc", "Two icons with an empty box between them have exactly one column between them. They can be either way round, and anything could be in the column between them.");
+			return LOCTEXT("GapDesc", "Two icons with an empty box between them have exactly one column between them. They can be either way around, and anything could be in the column between them.");
 		case ECampaignLesson::SpanNotMid:
-			return LOCTEXT("SpanNotMidDesc", "The two outer icons have exactly one column between them, either way round. The crossed-out middle icon is not in that column.");
+			return LOCTEXT("SpanNotMidDesc", "The two outer icons have exactly one column between them, either way around. The crossed-out middle icon is not in that column.");
 		case ECampaignLesson::LeftOf:
 			return LOCTEXT("LeftOfDesc", "The first icon is somewhere to the left of the second: not always right next to it. The left icon can't be in the last column, and the right one can't be in the first.");
 		case ECampaignLesson::NotLeftOf:
 			return LOCTEXT("NotLeftOfDesc", "The first icon is never anywhere to the left of the second. It is to the right, or in the same column.");
 		case ECampaignLesson::Between:
-			return LOCTEXT("BetweenDesc", "The middle icon is somewhere between the other two, with any number of columns in between. The outer two can be either way round.");
+			return LOCTEXT("BetweenDesc", "The middle icon is somewhere between the other two, with any number of columns in between. The outer two can be either way around.");
 		case ECampaignLesson::Chain:
-			return LOCTEXT("ChainDesc", "Left to right, in this order: the first icon is left of the second, which is left of the third. Gaps can be any size.");
+			return LOCTEXT("ChainDesc", "Left to right, in this order: the first icon is left of the second, which is left of the third. There can be any number of columns between icons.");
 		case ECampaignLesson::AllApart:
 			return LOCTEXT("AllApartDesc", "The three icons are all in different columns. No two of them ever share a column.");
 		case ECampaignLesson::EitherOr:

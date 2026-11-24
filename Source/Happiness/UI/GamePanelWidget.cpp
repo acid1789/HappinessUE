@@ -2,6 +2,9 @@
 #include "GameCellWidget.h"
 #include "HappinessClassic/Puzzle.h"
 #include "HappinessClassic/CampaignProgress.h"
+#include "HappinessClassic/CampaignTree.h"
+#include "HappinessClassic/Clue.h"
+#include "HappinessClassic/Hint.h"
 #include "UI/ButtonPanelWidget.h"
 #include "UI/CampaignTreeWidget.h"
 #include "UI/ClueWidget.h"
@@ -41,6 +44,34 @@ namespace TutorialMessageIcons
 	const TCHAR* const Butterfly = TEXT("/Game/Happiness/IconSets/Icons/Basic/GardenVisitors/T_Butterfly.T_Butterfly");
 	const TCHAR* const Bee = TEXT("/Game/Happiness/IconSets/Icons/Basic/GardenVisitors/T_Bee.T_Bee");
 	const TCHAR* const Ladybug = TEXT("/Game/Happiness/IconSets/Icons/Basic/GardenVisitors/T_Ladybug.T_Ladybug");
+	// The 4x4 lesson tutorials' extra icons (a fourth of each set, and a fourth set)
+	const TCHAR* const Crescent = TEXT("/Game/Happiness/IconSets/Icons/Basic/MasterRewardGems/T_Crescent.T_Crescent");
+	const TCHAR* const Griffin = TEXT("/Game/Happiness/IconSets/Icons/Basic/MythicalCreatures/T_Griffin.T_Griffin");
+	const TCHAR* const Snail = TEXT("/Game/Happiness/IconSets/Icons/Basic/GardenVisitors/T_Snail.T_Snail");
+	const TCHAR* const Apple = TEXT("/Game/Happiness/IconSets/Icons/Basic/Fruits/Apple.Apple");
+	const TCHAR* const Orange = TEXT("/Game/Happiness/IconSets/Icons/Basic/Fruits/Orange.Orange");
+	const TCHAR* const Pear = TEXT("/Game/Happiness/IconSets/Icons/Basic/Fruits/Pear.Pear");
+	const TCHAR* const Peach = TEXT("/Game/Happiness/IconSets/Icons/Basic/Fruits/Peach.Peach");
+	// Each by the name a message gives it (<icon id="Heart"/>)
+	const TCHAR* const All[][2] = {
+		{ TEXT("Heart"), Heart }, { TEXT("Triangle"), Triangle }, { TEXT("Star"), Star },
+		{ TEXT("Dragon"), Dragon }, { TEXT("Phoenix"), Phoenix }, { TEXT("Unicorn"), Unicorn },
+		{ TEXT("Butterfly"), Butterfly }, { TEXT("Bee"), Bee }, { TEXT("Ladybug"), Ladybug },
+		{ TEXT("Crescent"), Crescent }, { TEXT("Griffin"), Griffin }, { TEXT("Snail"), Snail },
+		{ TEXT("Apple"), Apple }, { TEXT("Orange"), Orange }, { TEXT("Pear"), Pear }, { TEXT("Peach"), Peach },
+	};
+	// The icon named Name (as in a message), or null
+	const TCHAR* Find(const TCHAR* Name)
+	{
+		for (const auto& Icon : All)
+		{
+			if (Name && FCString::Strcmp(Icon[0], Name) == 0)
+			{
+				return Icon[1];
+			}
+		}
+		return nullptr;
+	}
 
 	// The texture an icon's image (WBP_Icon's TheIcon) shows: its brush's, or its material's Icon parameter
 	const UTexture* ShownTexture(const UWidget* Image)
@@ -102,8 +133,8 @@ bool UGamePanelWidget::PlaySolvedFireworks(UPuzzle* Puzzle)
 	{
 		return false;
 	}
-	// The tutorial puzzle: no fireworks and no end screen (true: the end screen waits, and OnFireworksFinished never
-	// comes). The board stays completed for the rest of the tutorial
+	// A tutorial puzzle (the main one or a lesson's): no fireworks and no end screen (true: the end screen waits, and
+	// OnFireworksFinished never comes). The board stays completed for the rest of the tutorial, which ends it
 	if (UCampaignSubsystem::IsPlayingTutorial(this))
 	{
 		return true;
@@ -205,7 +236,8 @@ void UGamePanelWidget::UpdateTutorialFocus(UGridPanel* Grid)
 	UUserWidget* Screen = GetParent() ? GetParent()->GetTypedOuter<UUserWidget>() : nullptr;
 	UCanvasPanel* ScreenCanvas = Screen ? Cast<UCanvasPanel>(Screen->GetRootWidget()) : nullptr;
 
-	const int32 Start = UCampaignSubsystem::IsPlayingTutorial(this) ? UCampaignSubsystem::GetTutorialStarts(this) : -1;
+	// The main tutorial's steps only (a lesson's tutorial puzzle has none of these)
+	const int32 Start = UCampaignSubsystem::IsPlayingMainTutorial(this) ? UCampaignSubsystem::GetTutorialStarts(this) : -1;
 	if (Start == TutorialFocusStart && (Start < 0 || TutorialFocus.IsValid()))
 	{
 		// Once the circle has got where the step takes it: the step's popup
@@ -762,21 +794,7 @@ void UGamePanelWidget::ShowTutorialPopup(UUserWidget* Screen, UCanvasPanel* Scre
 		Popup->ThirdLabel = NSLOCTEXT("Tutorial", "RestartTutorial", "Restart Tutorial");
 		Popup->OnThird.AddUniqueDynamic(this, &UGamePanelWidget::HandleTutorialRestart);
 	}
-	static const TCHAR* const MessageIcons[][2] = {
-		{ TEXT("Triangle"), TutorialMessageIcons::Triangle },
-		{ TEXT("Star"), TutorialMessageIcons::Star },
-		{ TEXT("Dragon"), TutorialMessageIcons::Dragon },
-		{ TEXT("Phoenix"), TutorialMessageIcons::Phoenix },
-		{ TEXT("Unicorn"), TutorialMessageIcons::Unicorn },
-		{ TEXT("Butterfly"), TutorialMessageIcons::Butterfly },
-		{ TEXT("Bee"), TutorialMessageIcons::Bee },
-		{ TEXT("Heart"), TutorialMessageIcons::Heart },
-		{ TEXT("Ladybug"), TutorialMessageIcons::Ladybug },
-	};
-	for (const auto& Icon : MessageIcons)
-	{
-		Popup->SetIcon(Icon[0], LoadObject<UTexture2D>(nullptr, Icon[1]));
-	}
+	SetTutorialPopupIcons(Popup);
 	Popup->SetMessage(Message);
 	UCanvasPanelSlot* PopupSlot = ScreenCanvas->AddChildToCanvas(Popup);
 	PopupSlot->SetAutoSize(true);
@@ -921,6 +939,20 @@ void UGamePanelWidget::StartTutorialConfirmStep(UWidget* Icon)
 	TutorialFocus->ClearFocus();
 	TutorialFocus->AddFocusMove({ Icon }, { Confirm }, 8.f, TutorialFocusSeconds, 8.f, true, true);
 	TutorialFocus->SetInputWindow({ Confirm });
+}
+
+bool UGamePanelWidget::IsTutorialIconRuledOut(int32 Row, int32 Column, int32 Icon) const
+{
+	// The puzzle screen's puzzle (WBP_Happiness.ThePuzzle): the icon is no longer a candidate in the cell
+	const UUserWidget* Screen = GetParent() ? GetParent()->GetTypedOuter<UUserWidget>() : nullptr;
+	const FObjectPropertyBase* Property = Screen ? FindFProperty<FObjectPropertyBase>(Screen->GetClass(), TEXT("ThePuzzle")) : nullptr;
+	UPuzzle* Puzzle = Property ? Cast<UPuzzle>(Property->GetObjectPropertyValue_InContainer(Screen)) : nullptr;
+	if (!Puzzle || Row >= Puzzle->m_iSize || Column >= Puzzle->m_iSize)
+	{
+		return false;
+	}
+	const FPuzzleCell& Cell = Puzzle->GetCell(Row, Column);
+	return Cell.m_bValues.IsValidIndex(Icon) && !Cell.m_bValues[Icon];
 }
 
 bool UGamePanelWidget::IsTutorialCellPlaced(int32 Row, int32 Column) const
@@ -1324,53 +1356,91 @@ TArray<UWidget*> UGamePanelWidget::GetShownClues(FName PanelName, bool bIconBoxe
 
 void UGamePanelWidget::PlaceTutorialPopup(UGridPanel* Grid, UCanvasPanel* ScreenCanvas)
 {
-	UCanvasPanelSlot* PopupSlot = TutorialPopup.IsValid() ? Cast<UCanvasPanelSlot>(TutorialPopup->Slot) : nullptr;
+	// The main tutorial's steps' places (PlaceTutorialPopupAt has them)
+	ETutorialPopupPlace Place = ETutorialPopupPlace::Screen;
+	if (TutorialStep <= 2)
+	{
+		Place = ETutorialPopupPlace::RightOfGrid;
+	}
+	else if (TutorialStep == 31)
+	{
+		Place = ETutorialPopupPlace::Bottom;
+	}
+	else if (TutorialStep == 5 || TutorialStep == 6)
+	{
+		Place = ETutorialPopupPlace::ClueCloseUp;
+	}
+	else if (TutorialStep == 27)
+	{
+		Place = ETutorialPopupPlace::BelowGridRightOfClues;
+	}
+	else if (TutorialStep == 10 || TutorialStep == 11 || TutorialStep == 15 || TutorialStep == 16 || TutorialStep == 17
+		|| TutorialStep == 21)
+	{
+		Place = ETutorialPopupPlace::BelowRow2;
+	}
+	else if (TutorialStep == 22 || TutorialStep == 23)
+	{
+		Place = ETutorialPopupPlace::AboveRow2;
+	}
+	else if ((TutorialStep >= 7 && TutorialStep <= 9) || (TutorialStep >= 12 && TutorialStep <= 14)
+		|| (TutorialStep >= 18 && TutorialStep <= 20) || (TutorialStep >= 24 && TutorialStep <= 26)
+		|| (TutorialStep >= 28 && TutorialStep <= 30))
+	{
+		Place = TutorialStep == 29 ? ETutorialPopupPlace::CellWindowEliminate : ETutorialPopupPlace::CellWindow;
+	}
+	PlaceTutorialPopupAt(TutorialPopup.Get(), Grid, ScreenCanvas, Place);
+}
+
+void UGamePanelWidget::PlaceTutorialPopupAt(UTutorialPopup* Popup, UGridPanel* Grid, UCanvasPanel* ScreenCanvas, ETutorialPopupPlace Place,
+	float RaiseRows)
+{
+	UCanvasPanelSlot* PopupSlot = Popup ? Cast<UCanvasPanelSlot>(Popup->Slot) : nullptr;
 	if (!PopupSlot)
 	{
 		return;
 	}
-	// Each step's popup goes in an area of the screen (in the screen canvas' units), centered across it as wide as fits
-	// (up to a step's limit), at a height it prefers:
-	// - the grid: right of the grid (up to 620), level with the grid's middle, so the grid stays in view
-	// - the vertical and horizontal clues: the whole screen (up to 1180), over the grid, a little above the middle,
-	//   clear of the clue panels' corners
-	// - a vertical clue up close: right of the vertical clues and below the grid's second row, in its middle
+	// Each popup goes in an area of the screen (in the screen canvas' units), centered across it as wide as fits (up to
+	// a place's limit), at a height it prefers:
+	// - RightOfGrid: right of the grid (up to 620), level with the grid's middle, so the grid stays in view
+	// - Screen: the whole screen (up to 1180), over the grid, a little above the middle, clear of the clue panels'
+	//   corners
+	// - ClueCloseUp: right of the vertical clues and below the grid's second row, in its middle
 	const FGeometry& CanvasGeometry = ScreenCanvas->GetCachedGeometry();
 	const FGeometry& GridGeometry = Grid->GetCachedGeometry();
 	const FVector2D CanvasSize = CanvasGeometry.GetLocalSize();
 	const FVector2D GridSize = GridGeometry.GetLocalSize();
 	const FVector2D GridTopLeft = CanvasGeometry.AbsoluteToLocal(GridGeometry.LocalToAbsolute(FVector2D::ZeroVector));
 	const FVector2D GridBottomRight = CanvasGeometry.AbsoluteToLocal(GridGeometry.LocalToAbsolute(GridSize));
+	int32 Rows = 0;
+	for (UWidget* Cell : Grid->GetAllChildren())
+	{
+		if (const UGridSlot* CellSlot = Cast<UGridSlot>(Cell->Slot))
+		{
+			Rows = FMath::Max(Rows, CellSlot->GetRow() + 1);
+		}
+	}
 	constexpr float Margin = 30.f;
 	FBox2D Area(FVector2D::ZeroVector, CanvasSize);
 	float MaxWidth = 1180.f;
 	float PreferredY = CanvasSize.Y * .42f;
-	if (TutorialStep <= 2)
+	if (Place == ETutorialPopupPlace::RightOfGrid)
 	{
 		Area.Min.X = GridBottomRight.X;
 		MaxWidth = 620.f;
 		PreferredY = (GridTopLeft.Y + GridBottomRight.Y) * .5f;
 	}
-	else if (TutorialStep == 31)
+	else if (Place == ETutorialPopupPlace::Bottom)
 	{
 		// The solved grid: across the screen, at its bottom
 		PreferredY = CanvasSize.Y;
 	}
-	else if (TutorialStep == 5 || TutorialStep == 6 || TutorialStep == 10 || TutorialStep == 11 || TutorialStep == 15 || TutorialStep == 16
-		|| TutorialStep == 17 || TutorialStep == 21 || TutorialStep == 27)
+	else if (Place == ETutorialPopupPlace::ClueCloseUp || Place == ETutorialPopupPlace::BelowGridRightOfClues
+		|| Place == ETutorialPopupPlace::BelowRow2)
 	{
-		int32 Rows = 0;
-		for (UWidget* Cell : Grid->GetAllChildren())
-		{
-			if (const UGridSlot* CellSlot = Cast<UGridSlot>(Cell->Slot))
-			{
-				Rows = FMath::Max(Rows, CellSlot->GetRow() + 1);
-			}
-		}
-		// Right of the vertical clues themselves (their panel is wider than they are); the horizontal clue's popup
-		// (step 10) as wide as the screen allows
-		// (and the ladybug's, step 27: right of the vertical clues too, clear of column 1 and the clue)
-		const bool bRightOfClues = TutorialStep < 10 || TutorialStep == 27;
+		// Right of the vertical clues themselves (their panel is wider than they are); BelowRow2 as wide as the screen
+		// allows
+		const bool bRightOfClues = Place != ETutorialPopupPlace::BelowRow2;
 		for (const UWidget* Clue : bRightOfClues ? GetShownClues(TEXT("VerticalCluePanel"), true) : TArray<UWidget*>())
 		{
 			const FGeometry& ClueGeometry = Clue->GetCachedGeometry();
@@ -1378,37 +1448,26 @@ void UGamePanelWidget::PlaceTutorialPopup(UGridPanel* Grid, UCanvasPanel* Screen
 				CanvasGeometry.AbsoluteToLocal(ClueGeometry.LocalToAbsolute(FVector2D(ClueGeometry.GetLocalSize().X, 0.f))).X);
 		}
 		Area.Min.Y = GridTopLeft.Y + (GridBottomRight.Y - GridTopLeft.Y) * FMath::Min(2, Rows) / FMath::Max(Rows, 1);
-		// Below the grid's second row: in the middle of the space there, or (step 10) just under the row
-		PreferredY = bRightOfClues ? Area.GetCenter().Y : Area.Min.Y;
-		// The bee's: below the whole grid, just under it (clear of column 1's circle)
-		if (TutorialStep == 27)
+		// Below the grid's second row: in the middle of the space there (ClueCloseUp), or just under the row
+		PreferredY = Place == ETutorialPopupPlace::ClueCloseUp ? Area.GetCenter().Y : Area.Min.Y;
+		// Below the whole grid, just under it (clear of a circle round a whole column)
+		if (Place == ETutorialPopupPlace::BelowGridRightOfClues)
 		{
 			Area.Min.Y = GridBottomRight.Y;
 			PreferredY = Area.Min.Y;
 		}
 	}
-	else if (TutorialStep == 22 || TutorialStep == 23)
+	else if (Place == ETutorialPopupPlace::AboveRow2)
 	{
-		// The hint (and the butterfly's step): at the top of the screen, above the grid's second row
-		int32 Rows = 0;
-		for (UWidget* Cell : Grid->GetAllChildren())
-		{
-			if (const UGridSlot* CellSlot = Cast<UGridSlot>(Cell->Slot))
-			{
-				Rows = FMath::Max(Rows, CellSlot->GetRow() + 1);
-			}
-		}
+		// At the top of the screen, above the grid's second row
 		Area.Max.Y = GridTopLeft.Y + (GridBottomRight.Y - GridTopLeft.Y) * FMath::Min(1, Rows) / FMath::Max(Rows, 1);
 		PreferredY = Area.Min.Y;
 	}
-	else if ((TutorialStep >= 7 && TutorialStep <= 9) || (TutorialStep >= 12 && TutorialStep <= 14)
-		|| (TutorialStep >= 18 && TutorialStep <= 20) || (TutorialStep >= 24 && TutorialStep <= 26)
-		|| (TutorialStep >= 28 && TutorialStep <= 30))
+	else if (Place == ETutorialPopupPlace::CellWindow || Place == ETutorialPopupPlace::CellWindowEliminate)
 	{
 		// The cell window fills most of the screen: over its bottom row of buttons, right of Confirm (Reset All and
 		// Eliminate, which take no input in this step), clear of its icons and of Confirm
-		const UUserWidget* Screen = GetParent() ? GetParent()->GetTypedOuter<UUserWidget>() : nullptr;
-		const UUserWidget* Dialog = Screen ? Cast<UUserWidget>(Screen->GetWidgetFromName(TEXT("CellDialog"))) : nullptr;
+		const UUserWidget* Dialog = GetCellDialog();
 		if (const UWidget* Confirm = Dialog ? Dialog->GetWidgetFromName(TEXT("SizeBox_Confirm")) : nullptr)
 		{
 			const FGeometry& ConfirmGeometry = Confirm->GetCachedGeometry();
@@ -1420,8 +1479,8 @@ void UGamePanelWidget::PlaceTutorialPopup(UGridPanel* Grid, UCanvasPanel* Screen
 			{
 				const FGeometry& EliminateGeometry = Eliminate->GetCachedGeometry();
 				Area.Max.X = CanvasGeometry.AbsoluteToLocal(EliminateGeometry.LocalToAbsolute(EliminateGeometry.GetLocalSize())).X;
-				// The elimination's Eliminate step: over Confirm and Reset All instead, left of Eliminate (which takes input)
-				if (TutorialStep == 29)
+				// An elimination's Eliminate step: over Confirm and Reset All instead, left of Eliminate (which takes input)
+				if (Place == ETutorialPopupPlace::CellWindowEliminate)
 				{
 					Area.Min.X = ConfirmTopLeft.X;
 					Area.Max.X = CanvasGeometry.AbsoluteToLocal(EliminateGeometry.LocalToAbsolute(FVector2D::ZeroVector)).X;
@@ -1431,18 +1490,2265 @@ void UGamePanelWidget::PlaceTutorialPopup(UGridPanel* Grid, UCanvasPanel* Screen
 		PreferredY = Area.GetCenter().Y;
 	}
 	const FVector2D AreaSize = Area.GetSize();
-	TutorialPopup->SetWidth(FMath::Clamp((float)AreaSize.X - Margin * 2.f, 200.f, MaxWidth));
+	Popup->SetWidth(FMath::Clamp((float)AreaSize.X - Margin * 2.f, 200.f, MaxWidth));
 	// Kept inside the area top to bottom: a tall popup moves off its preferred height rather than past the area's edge
-	const float HalfHeight = TutorialPopup->GetDesiredSize().Y * .5f;
+	const float HalfHeight = Popup->GetDesiredSize().Y * .5f;
 	const float MiddleY = HalfHeight * 2.f + Margin * 2.f >= AreaSize.Y ? (float)Area.GetCenter().Y
 		: FMath::Clamp(PreferredY, (float)Area.Min.Y + HalfHeight + Margin, (float)Area.Max.Y - HalfHeight - Margin);
-	const FVector2D Position(Area.GetCenter().X, MiddleY);
+	// Raised by part of a row (a lesson step's RaiseRows), not past the top of the screen
+	const float RowHeight = (GridBottomRight.Y - GridTopLeft.Y) / FMath::Max(Rows, 1);
+	const float RaisedY = FMath::Max(MiddleY - RaiseRows * RowHeight, HalfHeight + Margin);
+	const FVector2D Position(Area.GetCenter().X, RaiseRows > 0.f ? RaisedY : MiddleY);
 	PopupSlot->SetAnchors(FAnchors(0.f, 0.f));
 	PopupSlot->SetAlignment(FVector2D(.5f, .5f));
 	if (!PopupSlot->GetPosition().Equals(Position, .5f))
 	{
 		PopupSlot->SetPosition(Position);
 	}
+}
+
+namespace
+{
+	/** The tutorial puzzles' icon names (<icon id="Heart"/>) by row and icon (UCampaignSubsystem's TutorialIcons) */
+	const TCHAR* const TutorialIconNames[4][4] = {
+		{ TEXT("Heart"), TEXT("Triangle"), TEXT("Star"), TEXT("Crescent") },
+		{ TEXT("Dragon"), TEXT("Unicorn"), TEXT("Phoenix"), TEXT("Griffin") },
+		{ TEXT("Butterfly"), TEXT("Bee"), TEXT("Ladybug"), TEXT("Snail") },
+		{ TEXT("Apple"), TEXT("Orange"), TEXT("Pear"), TEXT("Peach") },
+	};
+
+	const TCHAR* GetTutorialIconName(int32 Row, int32 Icon)
+	{
+		return Row >= 0 && Row < 4 && Icon >= 0 && Icon < 4 ? TutorialIconNames[Row][Icon] : nullptr;
+	}
+
+	/** A lesson tutorial's first step: "This is a '<name>' clue. <description>" ("an" before a vowel) */
+	FText MakeLessonClueIntro(ECampaignLesson Lesson)
+	{
+		const FText Name = UCampaignTree::GetLessonDisplayName(Lesson);
+		const FString NameString = Name.ToString();
+		const bool bVowel = NameString.Len() > 0 && FCString::Strchr(TEXT("AEIOUaeiou"), NameString[0]) != nullptr;
+		return FText::Format(bVowel
+			? NSLOCTEXT("LessonTutorial", "AutoClueAn", "This is an '{0}' clue. {1}")
+			: NSLOCTEXT("LessonTutorial", "AutoClue", "This is a '{0}' clue. {1}"),
+			Name, UCampaignTree::GetClueTypeDescription(Lesson));
+	}
+
+	/** A clue's or hint's help as a tutorial popup's rich text: its icons inline (<icon id="Heart"/>), its pieces with
+	 *  spaces between them (none before punctuation) */
+	FString ClueHelpToRichText(const FClueHelp& Help)
+	{
+		FString Text;
+		for (const FClueHelpSegment& Segment : Help.Segments)
+		{
+			FString Piece;
+			if (Segment.Type == EClueHelpSegementType::Icon)
+			{
+				const TCHAR* Name = GetTutorialIconName(Segment.IconRow, Segment.IconColumn);
+				Piece = Name ? FString::Printf(TEXT("<icon id=\"%s\"/>"), Name) : FString(TEXT("?"));
+			}
+			else
+			{
+				Piece = Segment.Text.TrimStartAndEnd();
+			}
+			if (Piece.IsEmpty())
+			{
+				continue;
+			}
+			const bool bPunctuation = Segment.Type == EClueHelpSegementType::Text && FString(TEXT(".,;:!?)")).Contains(Piece.Left(1));
+			if (!Text.IsEmpty() && !bPunctuation)
+			{
+				Text += TEXT(" ");
+			}
+			Text += Piece;
+		}
+		return Text;
+	}
+
+	/**
+	 * A lesson tutorial's hand-written steps, for its puzzle (UCampaignSubsystem::GetLessonTutorialSeed); none: its steps
+	 * come from the hints (UGamePanelWidget::MakeLessonTutorialStep). Game Basics (seed 10), columns and rows from 1: row
+	 * 1 Star, Triangle, Heart; row 2 Unicorn, Dragon, Phoenix; row 3 Butterfly, Bee, Ladybug (the solution); the ladybug
+	 * is given, and the dragon is ruled out of column 1. Its first vertical clue says the star and the unicorn share a
+	 * column, its second the heart and the ladybug, its third the dragon and the bee.
+	 */
+	TArray<FLessonTutorialStep> GetLessonTutorialSteps(ECampaignLesson Lesson)
+	{
+		TArray<FLessonTutorialStep> Steps;
+		if (Lesson == ECampaignLesson::VerticalTwo)
+		{
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { FLessonTutorialFocus{ 1 } };
+			Clue.Message = NSLOCTEXT("LessonTutorial", "SameColumnClue",
+				"This is a 'Same Column' clue. It describes two icons that are both in the same column.");
+
+			FLessonTutorialStep& Heart = Steps.AddDefaulted_GetRef();
+			Heart.Focus = { FLessonTutorialFocus{ 1 }, FLessonTutorialFocus{ INDEX_NONE, 2, 0, 2 } };
+			Heart.Message = NSLOCTEXT("LessonTutorial", "SameColumnHeart",
+				"We know the location of the <icon id=\"Ladybug\"/>, the <icon id=\"Heart\"/> is in the same column. Set the "
+				"<icon id=\"Heart\"/> in the same column as the <icon id=\"Ladybug\"/>");
+			Heart.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Heart.Row = 0;
+			Heart.Column = 2;
+			Heart.Icon = TEXT("Heart");
+
+			FLessonTutorialStep& Bee = Steps.AddDefaulted_GetRef();
+			Bee.Focus = { FLessonTutorialFocus{ 2 }, FLessonTutorialFocus{ INDEX_NONE, 0, 1, 2 } };
+			Bee.Message = NSLOCTEXT("LessonTutorial", "SameColumnBee",
+				"The <icon id=\"Dragon\"/> is in the same column as the <icon id=\"Bee\"/>\nThere is no <icon id=\"Dragon\"/> "
+				"here, so the <icon id=\"Bee\"/> can't be in this column either. Eliminate the <icon id=\"Bee\"/> from this column.");
+			Bee.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Bee.Row = 2;
+			Bee.Column = 0;
+			Bee.Icon = TEXT("Bee");
+			Bee.bEliminate = true;
+			Bee.IconIndex = 1;
+
+			FLessonTutorialStep& Dragon = Steps.AddDefaulted_GetRef();
+			Dragon.Focus = { FLessonTutorialFocus{ 2 }, FLessonTutorialFocus{ INDEX_NONE, 1, 0, 2 } };
+			Dragon.Message = NSLOCTEXT("LessonTutorial", "SameColumnDragon",
+				"Now we know the <icon id=\"Bee\"/> is in the center column. Set the <icon id=\"Dragon\"/> here too.");
+			Dragon.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Dragon.Row = 1;
+			Dragon.Column = 1;
+			Dragon.Icon = TEXT("Dragon");
+
+			FLessonTutorialStep& Unicorn = Steps.AddDefaulted_GetRef();
+			Unicorn.Focus = { FLessonTutorialFocus{ 0 }, FLessonTutorialFocus{ INDEX_NONE, 2, 0, 1 } };
+			Unicorn.Message = NSLOCTEXT("LessonTutorial", "SameColumnUnicorn",
+				"The <icon id=\"Unicorn\"/> is in the column with the <icon id=\"Star\"/>\nThe <icon id=\"Star\"/> can't be in this "
+				"column because the <icon id=\"Heart\"/> already is. Eliminate the <icon id=\"Unicorn\"/> from this column.");
+			Unicorn.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Unicorn.Row = 1;
+			Unicorn.Column = 2;
+			Unicorn.Icon = TEXT("Unicorn");
+			Unicorn.bEliminate = true;
+			Unicorn.IconIndex = 1;
+
+			FLessonTutorialStep& Star = Steps.AddDefaulted_GetRef();
+			Star.Focus = { FLessonTutorialFocus{ 0 }, FLessonTutorialFocus{ INDEX_NONE, 0, 0, 1 } };
+			Star.Message = NSLOCTEXT("LessonTutorial", "SameColumnStar",
+				"Now we know where the <icon id=\"Unicorn\"/> is, set the <icon id=\"Star\"/> in the same column.");
+			Star.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Star.Row = 0;
+			Star.Column = 0;
+			Star.Icon = TEXT("Star");
+
+			// That solves the puzzle
+			FLessonTutorialStep& Solved = Steps.AddDefaulted_GetRef();
+			Solved.Focus = { FLessonTutorialFocus{} };
+			Solved.Message = NSLOCTEXT("LessonTutorial", "SameColumnSolved",
+				"You now understand the basics of how to use the 'Same Column' clue.");
+			Solved.Place = ETutorialPopupPlace::Bottom;
+			Solved.bFinal = true;
+		}
+		else if (Lesson == ECampaignLesson::VerticalThree)
+		{
+			// Three in a Column (seed 27), columns and rows from 1: row 1 Triangle, Star, Heart; row 2 Unicorn, Dragon,
+			// Phoenix; row 3 Butterfly, Bee, Ladybug (the solution). The dragon is given; the ladybug and the star are ruled
+			// out of column 1. Its Three in a Column clue: the heart, the phoenix and the ladybug share a column
+			FLessonTutorialFocus LessonClue;
+			LessonClue.LessonClueIndex = 0;
+			const FLessonTutorialFocus Column1{ INDEX_NONE, 0, 0, 2 };
+			const FLessonTutorialFocus Column3{ INDEX_NONE, 2, 0, 2 };
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { LessonClue };
+			Clue.Message = NSLOCTEXT("LessonTutorial", "ThreeColumnClue",
+				"This is a 'Three in a Column' clue. It describes three icons that are all in the same column.");
+
+			FLessonTutorialStep& Heart = Steps.AddDefaulted_GetRef();
+			Heart.Focus = { LessonClue, Column1 };
+			Heart.Message = NSLOCTEXT("LessonTutorial", "ThreeColumnHeart",
+				"The <icon id=\"Heart\"/> is in the same column as the <icon id=\"Ladybug\"/>\nThe <icon id=\"Ladybug\"/> "
+				"can't be in this column, so the <icon id=\"Heart\"/> can't be either. Eliminate the <icon id=\"Heart\"/> from this column.");
+			Heart.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Heart.Row = 0;
+			Heart.Column = 0;
+			Heart.Icon = TEXT("Heart");
+			Heart.bEliminate = true;
+			Heart.IconIndex = 0;
+
+			FLessonTutorialStep& Phoenix = Steps.AddDefaulted_GetRef();
+			Phoenix.Focus = { LessonClue, Column1 };
+			Phoenix.Message = NSLOCTEXT("LessonTutorial", "ThreeColumnPhoenix",
+				"The <icon id=\"Phoenix\"/> is in the same column as the <icon id=\"Heart\"/> and the <icon id=\"Ladybug\"/>\n"
+				"Neither of them can be in this column, so the <icon id=\"Phoenix\"/> can't be either. Eliminate the "
+				"<icon id=\"Phoenix\"/> from this column.");
+			Phoenix.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Phoenix.Row = 1;
+			Phoenix.Column = 0;
+			Phoenix.Icon = TEXT("Phoenix");
+			Phoenix.bEliminate = true;
+			Phoenix.IconIndex = 2;
+
+			// That leaves the phoenix only column 3: the heart, then the ladybug (only the step's cell takes input, so the
+			// message says which first)
+			FLessonTutorialStep& SetHeart = Steps.AddDefaulted_GetRef();
+			SetHeart.Focus = { LessonClue, Column3 };
+			SetHeart.Message = NSLOCTEXT("LessonTutorial", "ThreeColumnSetHeart",
+				"Now we know the <icon id=\"Phoenix\"/> is in this column, so the <icon id=\"Heart\"/> and the "
+				"<icon id=\"Ladybug\"/> are too. Set the <icon id=\"Heart\"/> first.");
+			SetHeart.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			SetHeart.Row = 0;
+			SetHeart.Column = 2;
+			SetHeart.Icon = TEXT("Heart");
+
+			FLessonTutorialStep& SetLadybug = Steps.AddDefaulted_GetRef();
+			SetLadybug.Focus = { LessonClue, Column3 };
+			SetLadybug.Message = NSLOCTEXT("LessonTutorial", "ThreeColumnSetLadybug",
+				"Now set the <icon id=\"Ladybug\"/> in this column too.");
+			SetLadybug.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			SetLadybug.Row = 2;
+			SetLadybug.Column = 2;
+			SetLadybug.Icon = TEXT("Ladybug");
+
+			// That solves the puzzle (the rest of rows 1 and 3 follow on their own)
+			FLessonTutorialStep& Solved = Steps.AddDefaulted_GetRef();
+			Solved.Focus = { FLessonTutorialFocus{} };
+			Solved.Message = NSLOCTEXT("LessonTutorial", "ThreeColumnSolved",
+				"You now understand the basics of how to use the 'Three in a Column' clue.");
+			Solved.Place = ETutorialPopupPlace::Bottom;
+			Solved.bFinal = true;
+		}
+		else if (Lesson == ECampaignLesson::NextTo)
+		{
+			// Next To (seed 1041), columns and rows from 1: row 1 Star, Heart, Triangle; row 2 Unicorn, Dragon, Phoenix; row
+			// 3 Bee, Ladybug, Butterfly (the solution). The butterfly is given. Its Next To clues in the puzzle's order:
+			// dragon and ladybug, dragon and heart, unicorn and heart, butterfly and ladybug
+			FLessonTutorialFocus ButterflyClue;
+			ButterflyClue.LessonClueIndex = 3;
+			FLessonTutorialFocus DragonClue;
+			DragonClue.LessonClueIndex = 0;
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ButterflyClue };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+
+			FLessonTutorialStep& Ladybug = Steps.AddDefaulted_GetRef();
+			FLessonTutorialFocus Row3Right{ INDEX_NONE, 1, 2, 2 };
+			Row3Right.LastColumn = 2;
+			Ladybug.Focus = { ButterflyClue, Row3Right };
+			Ladybug.Message = NSLOCTEXT("LessonTutorial", "NextToLadybug",
+				"<icon id=\"Ladybug\"/> is next to the <icon id=\"Butterfly\"/>\nWe know where the <icon id=\"Butterfly\"/> is, "
+				"set the <icon id=\"Ladybug\"/> next to it.");
+			Ladybug.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Ladybug.Row = 2;
+			Ladybug.Column = 1;
+			Ladybug.Icon = TEXT("Ladybug");
+
+			// The center cell, then off it to row 3's outer cells (no ladybug either side)
+			FLessonTutorialStep& Dragon = Steps.AddDefaulted_GetRef();
+			FLessonTutorialFocus Row3Left{ INDEX_NONE, 0, 2, 2 };
+			Row3Left.After = 1;
+			FLessonTutorialFocus Row3Last{ INDEX_NONE, 2, 2, 2 };
+			Row3Last.After = 1;
+			Dragon.Focus = { DragonClue, FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 }, Row3Left, Row3Last };
+			Dragon.Message = NSLOCTEXT("LessonTutorial", "NextToDragon",
+				"<icon id=\"Dragon\"/> is next to the <icon id=\"Ladybug\"/>\nThere is no <icon id=\"Ladybug\"/> left or right "
+				"of the center column so the <icon id=\"Dragon\"/> can't be here. Eliminate the <icon id=\"Dragon\"/> from the "
+				"center column.");
+			Dragon.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Dragon.Row = 1;
+			Dragon.Column = 1;
+			Dragon.Icon = TEXT("Dragon");
+			Dragon.bEliminate = true;
+			Dragon.IconIndex = 0;
+
+			// The dragon / heart clue: no dragon in the center column, so no heart in column 1, nor in column 3
+			FLessonTutorialFocus HeartClue;
+			HeartClue.LessonClueIndex = 1;
+			FLessonTutorialStep& Heart = Steps.AddDefaulted_GetRef();
+			Heart.Focus = { HeartClue, FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 } };
+			Heart.Message = NSLOCTEXT("LessonTutorial", "NextToHeart",
+				"There's no <icon id=\"Dragon\"/> next to this column, so the <icon id=\"Heart\"/> can't be here\nEliminate the "
+				"<icon id=\"Heart\"/> from this cell.");
+			Heart.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Heart.Row = 0;
+			Heart.Column = 0;
+			Heart.Icon = TEXT("Heart");
+			Heart.bEliminate = true;
+			Heart.IconIndex = 0;
+
+			FLessonTutorialStep LastHeart = Heart;
+			LastHeart.Focus = { HeartClue, FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 } };
+			LastHeart.Column = 2;
+			Steps.Add(LastHeart);
+
+			// The unicorn / heart clue and the center cell, then off it to row 1's outer cells (no heart either side), as the
+			// dragon's step
+			FLessonTutorialFocus UnicornClue;
+			UnicornClue.LessonClueIndex = 2;
+			FLessonTutorialFocus Row1Left{ INDEX_NONE, 0, 0, 0 };
+			Row1Left.After = 1;
+			FLessonTutorialFocus Row1Last{ INDEX_NONE, 2, 0, 0 };
+			Row1Last.After = 1;
+			FLessonTutorialStep& Unicorn = Steps.AddDefaulted_GetRef();
+			Unicorn.Focus = { UnicornClue, FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 }, Row1Left, Row1Last };
+			Unicorn.Message = NSLOCTEXT("LessonTutorial", "NextToUnicorn",
+				"<icon id=\"Unicorn\"/> is next to the <icon id=\"Heart\"/>\nThere is no <icon id=\"Heart\"/> left or right "
+				"of the center column so the <icon id=\"Unicorn\"/> can't be here. Eliminate the <icon id=\"Unicorn\"/> from the "
+				"center column.");
+			Unicorn.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Unicorn.Row = 1;
+			Unicorn.Column = 1;
+			Unicorn.Icon = TEXT("Unicorn");
+			Unicorn.bEliminate = true;
+			Unicorn.IconIndex = 1;
+
+			// The ending, before the puzzle is solved (the rest comes from its vertical clue, not the lesson's)
+			FLessonTutorialStep& Done = Steps.AddDefaulted_GetRef();
+			Done.Focus = { FLessonTutorialFocus{} };
+			Done.Message = FText::Format(NSLOCTEXT("LessonTutorial", "AutoSolved", "You now understand the basics of how to use the '{0}' clue."),
+				UCampaignTree::GetLessonDisplayName(Lesson));
+			Done.Place = ETutorialPopupPlace::Bottom;
+			Done.bFinal = true;
+		}
+		else if (Lesson == ECampaignLesson::DirectlyLeftOf)
+		{
+			// Directly Left Of (seed 14), columns and rows from 1: row 1 Star, Triangle, Heart; row 2 Dragon, Unicorn,
+			// Phoenix; row 3 Bee, Ladybug, Butterfly (the solution). The unicorn is given. Its clues in the puzzle's order: the
+			// bee directly left of the triangle, the star of the ladybug, the triangle of the heart, the ladybug of the phoenix
+			const auto ClueOf = [](int32 Index)
+			{
+				FLessonTutorialFocus Focus;
+				Focus.LessonClueIndex = Index;
+				return Focus;
+			};
+			// A step on the clue and a cell, setting or eliminating Icon (its index in the row: IconIndex) there
+			const auto CellStep = [&Steps, &ClueOf](int32 ClueIndex, int32 Row, int32 Column, const TCHAR* Icon, int32 IconIndex,
+				bool bEliminate, const FText& Message)
+			{
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { ClueOf(ClueIndex), FLessonTutorialFocus{ INDEX_NONE, Column, Row, Row } };
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = Row;
+				Step.Column = Column;
+				Step.Icon = Icon;
+				Step.bEliminate = bEliminate;
+				Step.IconIndex = IconIndex;
+			};
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ClueOf(0) };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+
+			CellStep(0, 0, 0, TEXT("Triangle"), 1, true, NSLOCTEXT("LessonTutorial", "LeftOfTriangle",
+				"There is no column left of this one. <icon id=\"Bee\"/> can't be left of here, so <icon id=\"Triangle\"/> "
+				"can't be here. Eliminate <icon id=\"Triangle\"/> from this cell."));
+			CellStep(0, 2, 2, TEXT("Bee"), 1, true, NSLOCTEXT("LessonTutorial", "LeftOfBee",
+				"There is no column right of this one. <icon id=\"Triangle\"/> can't be right of here, so <icon id=\"Bee\"/> "
+				"can't be here. Eliminate <icon id=\"Bee\"/> from this cell."));
+			CellStep(1, 2, 0, TEXT("Ladybug"), 2, true, NSLOCTEXT("LessonTutorial", "LeftOfLadybug",
+				"There is no column left of this one. <icon id=\"Star\"/> can't be left of here, so <icon id=\"Ladybug\"/> "
+				"can't be here. Eliminate <icon id=\"Ladybug\"/> from this cell."));
+			CellStep(1, 0, 2, TEXT("Star"), 2, true, NSLOCTEXT("LessonTutorial", "LeftOfStar",
+				"There is no column right of this one. <icon id=\"Ladybug\"/> can't be right of here, so <icon id=\"Star\"/> "
+				"can't be here. Eliminate <icon id=\"Star\"/> from this cell."));
+			// The triangle out of column 3 too (the heart can't be right of it): that places it in the middle
+			CellStep(2, 0, 2, TEXT("Triangle"), 1, true, NSLOCTEXT("LessonTutorial", "LeftOfTriangleLast",
+				"There is no column right of this one. <icon id=\"Heart\"/> can't be right of here, so <icon id=\"Triangle\"/> "
+				"can't be here. Eliminate <icon id=\"Triangle\"/> from this cell."));
+			CellStep(0, 2, 0, TEXT("Bee"), 1, false, NSLOCTEXT("LessonTutorial", "LeftOfBeeSet",
+				"<icon id=\"Triangle\"/> is in the center column. <icon id=\"Bee\"/> is directly left of it, so "
+				"<icon id=\"Bee\"/> goes here. Set <icon id=\"Bee\"/> in this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 });	// and the triangle
+			CellStep(1, 2, 1, TEXT("Ladybug"), 2, false, NSLOCTEXT("LessonTutorial", "LeftOfLadybugSet",
+				"<icon id=\"Star\"/> is in the first column. <icon id=\"Ladybug\"/> is directly right of it, so "
+				"<icon id=\"Ladybug\"/> goes here. Set <icon id=\"Ladybug\"/> in this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 });	// and the star
+			CellStep(3, 1, 2, TEXT("Phoenix"), 2, false, NSLOCTEXT("LessonTutorial", "LeftOfPhoenixSet",
+				"<icon id=\"Ladybug\"/> is in the center column. <icon id=\"Phoenix\"/> is directly right of it, so "
+				"<icon id=\"Phoenix\"/> goes here. Set <icon id=\"Phoenix\"/> in this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 });	// and the ladybug
+
+			// That solves the puzzle
+			FLessonTutorialStep& Solved = Steps.AddDefaulted_GetRef();
+			Solved.Focus = { FLessonTutorialFocus{} };
+			Solved.Message = FText::Format(NSLOCTEXT("LessonTutorial", "AutoSolved", "You now understand the basics of how to use the '{0}' clue."),
+				UCampaignTree::GetLessonDisplayName(Lesson));
+			Solved.Place = ETutorialPopupPlace::Bottom;
+			Solved.bFinal = true;
+		}
+		else if (Lesson == ECampaignLesson::Span)
+		{
+			// Span (seed 8), columns and rows from 1: row 1 Triangle, Heart, Star; row 2 Phoenix, Dragon, Unicorn; row 3
+			// Ladybug, Bee, Butterfly (the solution). The triangle is given. Its clues in the puzzle's order: the bee between
+			// the star and the phoenix, the dragon between the unicorn and the triangle, the dragon between the ladybug and the
+			// unicorn. These steps solve it; the generated one after them is the ending (no final step here)
+			const auto ClueOf = [](int32 Index)
+			{
+				FLessonTutorialFocus Focus;
+				Focus.LessonClueIndex = Index;
+				return Focus;
+			};
+			// A step on the clue and a cell, setting or eliminating Icon (its index in the row: IconIndex) there
+			const auto CellStep = [&Steps, &ClueOf](int32 ClueIndex, int32 Row, int32 Column, const TCHAR* Icon, int32 IconIndex,
+				bool bEliminate, const FText& Message)
+			{
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { ClueOf(ClueIndex), FLessonTutorialFocus{ INDEX_NONE, Column, Row, Row } };
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = Row;
+				Step.Column = Column;
+				Step.Icon = Icon;
+				Step.bEliminate = bEliminate;
+				Step.IconIndex = IconIndex;
+			};
+
+			// The second clue first: the dragon between the unicorn and the triangle
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ClueOf(1) };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+
+			CellStep(1, 1, 1, TEXT("Dragon"), 0, false, NSLOCTEXT("LessonTutorial", "SpanDragonSet",
+				"<icon id=\"Dragon\"/> has <icon id=\"Unicorn\"/> and <icon id=\"Triangle\"/> on either side of it. "
+				"<icon id=\"Triangle\"/> is in the first column, so <icon id=\"Dragon\"/> goes in the center column. "
+				"Set <icon id=\"Dragon\"/> in this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 });	// and the triangle
+			CellStep(1, 1, 2, TEXT("Unicorn"), 1, false, NSLOCTEXT("LessonTutorial", "SpanUnicornSet",
+				"<icon id=\"Triangle\"/> is on the left of <icon id=\"Dragon\"/>, so <icon id=\"Unicorn\"/> is on its right. "
+				"Set <icon id=\"Unicorn\"/> in this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 });	// and the triangle
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 });	// and the dragon
+			CellStep(0, 2, 0, TEXT("Bee"), 1, true, NSLOCTEXT("LessonTutorial", "SpanBeeLeft",
+				"There is no column left of this one. <icon id=\"Bee\"/> needs <icon id=\"Star\"/> and "
+				"<icon id=\"Phoenix\"/> on either side of it, so <icon id=\"Bee\"/> can't be here. "
+				"Eliminate <icon id=\"Bee\"/> from this cell."));
+			CellStep(0, 2, 2, TEXT("Bee"), 1, true, NSLOCTEXT("LessonTutorial", "SpanBeeRight",
+				"There is no column right of this one. <icon id=\"Bee\"/> needs <icon id=\"Star\"/> and "
+				"<icon id=\"Phoenix\"/> on either side of it, so <icon id=\"Bee\"/> can't be here. "
+				"Eliminate <icon id=\"Bee\"/> from this cell."));
+			// That sets the bee in the middle (the phoenix is in column 1 already): the star goes on its right
+			CellStep(0, 0, 2, TEXT("Star"), 2, false, NSLOCTEXT("LessonTutorial", "SpanStarSet",
+				"<icon id=\"Phoenix\"/> is in the first column and <icon id=\"Bee\"/> is in the center column, so "
+				"<icon id=\"Star\"/> goes on the other side of <icon id=\"Bee\"/>\n"
+				"Set <icon id=\"Star\"/> in this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 });	// and the phoenix
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 });	// and the bee
+			// The third clue: the ladybug on the dragon's other side from the unicorn
+			CellStep(2, 2, 0, TEXT("Ladybug"), 2, false, NSLOCTEXT("LessonTutorial", "SpanLadybugSet",
+				"<icon id=\"Ladybug\"/> and <icon id=\"Unicorn\"/> are on either side of <icon id=\"Dragon\"/>\n"
+				"<icon id=\"Unicorn\"/> is in the last column, so <icon id=\"Ladybug\"/> goes in the first column. "
+				"Set <icon id=\"Ladybug\"/> in this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 });	// and the unicorn
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 });	// and the dragon
+		}
+		else if (Lesson == ECampaignLesson::Edge)
+		{
+			// Edges (seed 32), columns and rows from 1: row 1 Star, Heart, Triangle; row 2 Phoenix, Dragon, Unicorn; row 3
+			// Ladybug, Butterfly, Bee (the solution). Its clues in the puzzle's order: the butterfly not on the edge, the
+			// dragon not on the edge, the triangle on the edge, the heart not on the edge. These first steps, then the generated ones (no final step here)
+			FLessonTutorialFocus ButterflyClue;
+			ButterflyClue.LessonClueIndex = 0;
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ButterflyClue };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+
+			// Each of these out of both end columns: the butterfly (row 3), then the dragon (row 2), both icon 0 of their row
+			const TCHAR* const NotEdgeIcons[] = { TEXT("Butterfly"), TEXT("Dragon") };
+			for (int32 Which = 0; Which < 2; Which++)
+			{
+				const TCHAR* Icon = NotEdgeIcons[Which];
+				FLessonTutorialFocus IconClue;
+				IconClue.LessonClueIndex = Which;
+				for (const int32 Column : { 0, 2 })
+				{
+					FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+					Step.Focus = { IconClue, FLessonTutorialFocus{ INDEX_NONE, Column, 2 - Which, 2 - Which } };
+					Step.Message = FText::Format(Column == 0
+						? NSLOCTEXT("LessonTutorial", "EdgeNotFirst",
+							"<icon id=\"{0}\"/> is not on the edge, so it can't be in the first column\n"
+							"Eliminate <icon id=\"{0}\"/> from this cell.")
+						: NSLOCTEXT("LessonTutorial", "EdgeNotLast",
+							"<icon id=\"{0}\"/> is not on the edge, so it can't be in the last column either\n"
+							"Eliminate <icon id=\"{0}\"/> from this cell."), FText::FromString(Icon));
+					Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+					Step.Row = 2 - Which;
+					Step.Column = Column;
+					Step.Icon = Icon;
+					Step.bEliminate = true;
+					Step.IconIndex = 0;
+				}
+			}
+
+			// The triangle (row 1, icon 1) on the edge: not in the middle
+			FLessonTutorialFocus TriangleClue;
+			TriangleClue.LessonClueIndex = 2;
+			FLessonTutorialStep& Triangle = Steps.AddDefaulted_GetRef();
+			Triangle.Focus = { TriangleClue, FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 } };
+			Triangle.Message = NSLOCTEXT("LessonTutorial", "EdgeTriangleMiddle",
+				"<icon id=\"Triangle\"/> is on the edge, so it can't be in the center column\n"
+				"Eliminate <icon id=\"Triangle\"/> from this cell.");
+			Triangle.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Triangle.Row = 0;
+			Triangle.Column = 1;
+			Triangle.Icon = TEXT("Triangle");
+			Triangle.bEliminate = true;
+			Triangle.IconIndex = 1;
+		}
+		else if (Lesson == ECampaignLesson::ThreeNot)
+		{
+			// Not in Stack (seed 10), columns and rows from 1: row 1 Star, Heart, Triangle; row 2 Dragon, Phoenix, Unicorn;
+			// row 3 Butterfly, Bee, Ladybug (the solution). The ladybug is given. Its first clue: the triangle over the
+			// ladybug, with no phoenix between them. These first steps, then the generated ones (no final step here)
+			FLessonTutorialFocus StackClue;
+			StackClue.LessonClueIndex = 0;
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { StackClue };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+
+			FLessonTutorialStep& Triangle = Steps.AddDefaulted_GetRef();
+			Triangle.Focus = { StackClue, FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 }, FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 } };
+			Triangle.Message = NSLOCTEXT("LessonTutorial", "StackTriangleSet",
+				"<icon id=\"Triangle\"/> is in the same column as <icon id=\"Ladybug\"/>\n"
+				"Set <icon id=\"Triangle\"/> in this cell.");
+			Triangle.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Triangle.Row = 0;
+			Triangle.Column = 2;
+			Triangle.Icon = TEXT("Triangle");
+			Triangle.bEliminate = false;
+			Triangle.IconIndex = 1;
+
+			FLessonTutorialStep& Phoenix = Steps.AddDefaulted_GetRef();
+			Phoenix.Focus = { StackClue, FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 },
+				FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 } };
+			Phoenix.Message = NSLOCTEXT("LessonTutorial", "StackPhoenix",
+				"<icon id=\"Phoenix\"/> is not in the column with <icon id=\"Triangle\"/> and <icon id=\"Ladybug\"/>\n"
+				"Eliminate <icon id=\"Phoenix\"/> from this cell.");
+			Phoenix.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Phoenix.Row = 1;
+			Phoenix.Column = 2;
+			Phoenix.Icon = TEXT("Phoenix");
+			Phoenix.bEliminate = true;
+			Phoenix.IconIndex = 2;
+
+			// Its second clue: the unicorn over the ladybug, with no heart above them
+			FLessonTutorialFocus UnicornClue;
+			UnicornClue.LessonClueIndex = 1;
+			FLessonTutorialStep& Unicorn = Steps.AddDefaulted_GetRef();
+			Unicorn.Focus = { UnicornClue, FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 } };
+			Unicorn.Message = NSLOCTEXT("LessonTutorial", "StackUnicornSet",
+				"<icon id=\"Unicorn\"/> is in the same column as <icon id=\"Ladybug\"/>\n"
+				"Set <icon id=\"Unicorn\"/> in this cell.");
+			Unicorn.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Unicorn.Row = 1;
+			Unicorn.Column = 2;
+			Unicorn.Icon = TEXT("Unicorn");
+			Unicorn.bEliminate = false;
+			Unicorn.IconIndex = 1;
+
+			// Its third clue: the heart over the phoenix, with no butterfly below them. The butterfly is in column 1 (row 3
+			// had only it left there), so neither is: the phoenix (as the generated step), then the heart
+			FLessonTutorialFocus ButterflyClue;
+			ButterflyClue.LessonClueIndex = 2;
+			FLessonTutorialStep& Phoenix2 = Steps.AddDefaulted_GetRef();
+			Phoenix2.Focus = { ButterflyClue, FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 0, 2, 2 } };
+			Phoenix2.Message = NSLOCTEXT("LessonTutorial", "StackPhoenixButterfly",
+				"<icon id=\"Butterfly\"/> is in this column, so <icon id=\"Phoenix\"/> can't be here\n"
+				"Eliminate the <icon id=\"Phoenix\"/> from this cell.");
+			Phoenix2.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Phoenix2.Row = 1;
+			Phoenix2.Column = 0;
+			Phoenix2.Icon = TEXT("Phoenix");
+			Phoenix2.bEliminate = true;
+			Phoenix2.IconIndex = 2;
+
+			FLessonTutorialStep& Heart = Steps.AddDefaulted_GetRef();
+			Heart.Focus = { ButterflyClue, FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 }, FLessonTutorialFocus{ INDEX_NONE, 0, 2, 2 } };
+			Heart.Message = NSLOCTEXT("LessonTutorial", "StackHeartButterfly",
+				"<icon id=\"Butterfly\"/> is in this column, so <icon id=\"Heart\"/> can't be here\n"
+				"Eliminate the <icon id=\"Heart\"/> from this cell.");
+			Heart.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Heart.Row = 0;
+			Heart.Column = 0;
+			Heart.Icon = TEXT("Heart");
+			Heart.bEliminate = true;
+			Heart.IconIndex = 0;
+		}
+		else if (Lesson == ECampaignLesson::NotNextTo)
+		{
+			// Not Next To (seed 13), columns and rows from 1: row 1 Star, Triangle, Heart; row 2 Unicorn, Dragon, Phoenix;
+			// row 3 Ladybug, Butterfly, Bee (the solution). The heart is given. Its Not Next To clues in the puzzle's order:
+			// the butterfly and the triangle, the dragon and the butterfly, the phoenix and the heart, the heart and the
+			// star. The generated steps, each also circling the icon it follows from, up to the dragon placed; then the
+			// ending (the rest needs its vertical clue)
+			const auto ClueOf = [](int32 Index)
+			{
+				FLessonTutorialFocus Focus;
+				Focus.LessonClueIndex = Index;
+				return Focus;
+			};
+			// Eliminating Icon (its index in the row: IconIndex) from a cell, from the clue, circling the cell of the icon
+			// (ByRow, ByColumn) it follows from too
+			const auto Eliminate = [&Steps, &ClueOf](int32 ClueIndex, int32 Row, int32 Column, const TCHAR* Icon, int32 IconIndex,
+				int32 ByRow, int32 ByColumn, const FText& Message)
+			{
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { ClueOf(ClueIndex), FLessonTutorialFocus{ INDEX_NONE, Column, Row, Row },
+					FLessonTutorialFocus{ INDEX_NONE, ByColumn, ByRow, ByRow } };
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = Row;
+				Step.Column = Column;
+				Step.Icon = Icon;
+				Step.bEliminate = true;
+				Step.IconIndex = IconIndex;
+			};
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ClueOf(2) };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			Eliminate(2, 1, 1, TEXT("Phoenix"), 2, 0, 2, NSLOCTEXT("LessonTutorial", "NotNextPhoenix",
+				"<icon id=\"Heart\"/> is in column 3, so <icon id=\"Phoenix\"/> can't be here\n"
+				"Eliminate the <icon id=\"Phoenix\"/> from this cell."));
+			Eliminate(3, 0, 1, TEXT("Star"), 2, 0, 2, NSLOCTEXT("LessonTutorial", "NotNextStar",
+				"Since <icon id=\"Heart\"/> is not next to <icon id=\"Star\"/>, <icon id=\"Star\"/> can't be in this column\n"
+				"Eliminate the <icon id=\"Star\"/> from this cell."));
+			// That leaves the triangle in column 2
+			for (const int32 Column : { 0, 2 })
+			{
+				Eliminate(0, 2, Column, TEXT("Butterfly"), 0, 0, 1, NSLOCTEXT("LessonTutorial", "NotNextButterfly",
+					"<icon id=\"Triangle\"/> is in column 2, so <icon id=\"Butterfly\"/> can't be here\n"
+					"Eliminate the <icon id=\"Butterfly\"/> from this cell."));
+			}
+			// That leaves the butterfly in column 2
+			for (const int32 Column : { 0, 2 })
+			{
+				Eliminate(1, 1, Column, TEXT("Dragon"), 0, 2, 1, NSLOCTEXT("LessonTutorial", "NotNextDragon",
+					"<icon id=\"Butterfly\"/> is in column 2, so <icon id=\"Dragon\"/> can't be here\n"
+					"Eliminate the <icon id=\"Dragon\"/> from this cell."));
+			}
+
+			// The ending, before the puzzle is solved
+			FLessonTutorialStep& Done = Steps.AddDefaulted_GetRef();
+			Done.Focus = { FLessonTutorialFocus{} };
+			Done.Message = FText::Format(NSLOCTEXT("LessonTutorial", "AutoSolved", "You now understand the basics of how to use the '{0}' clue."),
+				UCampaignTree::GetLessonDisplayName(Lesson));
+			Done.Place = ETutorialPopupPlace::Bottom;
+			Done.bFinal = true;
+		}
+		else if (Lesson == ECampaignLesson::SpanNotSide)
+		{
+			// Span With a Not (seed 6), columns and rows from 1: row 1 Triangle, Star, Heart; row 2 Phoenix, Dragon, Unicorn;
+			// row 3 Butterfly, Bee, Ladybug (the solution). The butterfly is given. Its first clue: the bee with the butterfly
+			// on one side and no phoenix on the other. This first step, then the generated ones (no final step here)
+			FLessonTutorialFocus BeeClue;
+			BeeClue.LessonClueIndex = 0;
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { BeeClue };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			FLessonTutorialStep& Bee = Steps.AddDefaulted_GetRef();
+			Bee.Focus = { BeeClue, FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 }, FLessonTutorialFocus{ INDEX_NONE, 0, 2, 2 } };
+			Bee.Message = NSLOCTEXT("LessonTutorial", "SpanNotBeeSet",
+				"<icon id=\"Bee\"/> has <icon id=\"Butterfly\"/> on one side, and <icon id=\"Butterfly\"/> is in the first column\n"
+				"Set <icon id=\"Bee\"/> in the center column.");
+			Bee.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Bee.Row = 2;
+			Bee.Column = 1;
+			Bee.Icon = TEXT("Bee");
+			Bee.bEliminate = false;
+			Bee.IconIndex = 1;
+
+			// The other side of the bee isn't the phoenix
+			FLessonTutorialStep& Phoenix = Steps.AddDefaulted_GetRef();
+			Phoenix.Focus = { BeeClue, FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 0, 2, 2 },
+				FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 } };
+			Phoenix.Message = NSLOCTEXT("LessonTutorial", "SpanNotPhoenix",
+				"<icon id=\"Butterfly\"/> is in column 1, so <icon id=\"Phoenix\"/> can't be here\n"
+				"Eliminate the <icon id=\"Phoenix\"/> from this cell.");
+			Phoenix.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Phoenix.Row = 1;
+			Phoenix.Column = 2;
+			Phoenix.Icon = TEXT("Phoenix");
+			Phoenix.bEliminate = true;
+			Phoenix.IconIndex = 2;
+
+			// Its second clue: the star with the ladybug (now in column 3) on one side and no heart on the other
+			FLessonTutorialFocus StarClue;
+			StarClue.LessonClueIndex = 1;
+			FLessonTutorialStep& Star = Steps.AddDefaulted_GetRef();
+			Star.Focus = { StarClue, FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 }, FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 } };
+			Star.Message = NSLOCTEXT("LessonTutorial", "SpanNotStarSet",
+				"<icon id=\"Star\"/> has <icon id=\"Ladybug\"/> on one side, and <icon id=\"Ladybug\"/> is in the last column\n"
+				"Set <icon id=\"Star\"/> in the center column.");
+			Star.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Star.Row = 0;
+			Star.Column = 1;
+			Star.Icon = TEXT("Star");
+			Star.bEliminate = false;
+			Star.IconIndex = 2;
+
+			// The star's other side isn't the heart
+			FLessonTutorialStep& Heart = Steps.AddDefaulted_GetRef();
+			Heart.Focus = { StarClue, FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 }, FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 },
+				FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 } };
+			Heart.Message = NSLOCTEXT("LessonTutorial", "SpanNotHeart",
+				"<icon id=\"Ladybug\"/> is in column 3, <icon id=\"Star\"/> is in column 2. The clue says that "
+				"<icon id=\"Heart\"/> can't be in column 1. Eliminate <icon id=\"Heart\"/> here.");
+			Heart.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Heart.Row = 0;
+			Heart.Column = 0;
+			Heart.Icon = TEXT("Heart");
+			Heart.bEliminate = true;
+			Heart.IconIndex = 0;
+
+			// Its third clue: the star with the heart (now in column 3) on one side and no unicorn on the other
+			FLessonTutorialFocus UnicornClue;
+			UnicornClue.LessonClueIndex = 2;
+			FLessonTutorialStep& Unicorn = Steps.AddDefaulted_GetRef();
+			Unicorn.Focus = { UnicornClue, FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 },
+				FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 } };
+			Unicorn.Message = NSLOCTEXT("LessonTutorial", "SpanNotUnicorn",
+				"<icon id=\"Heart\"/> is in column 3, <icon id=\"Star\"/> is in column 2. The clue says that "
+				"<icon id=\"Unicorn\"/> can't be in column 1. Eliminate <icon id=\"Unicorn\"/> here.");
+			Unicorn.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Unicorn.Row = 1;
+			Unicorn.Column = 0;
+			Unicorn.Icon = TEXT("Unicorn");
+			Unicorn.bEliminate = true;
+			Unicorn.IconIndex = 1;
+
+			// Its fourth clue: the dragon with the phoenix on one side and no triangle on the other, so a column each side
+			FLessonTutorialFocus DragonClue;
+			DragonClue.LessonClueIndex = 3;
+			FLessonTutorialStep& Dragon = Steps.AddDefaulted_GetRef();
+			Dragon.Focus = { DragonClue, FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 } };
+			Dragon.Message = NSLOCTEXT("LessonTutorial", "SpanNotDragon",
+				"Column 1 has no column to its left. The clue says that <icon id=\"Dragon\"/> has a column on each side, "
+				"so <icon id=\"Dragon\"/> can't be in column 1. Eliminate <icon id=\"Dragon\"/> here.");
+			Dragon.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Dragon.Row = 1;
+			Dragon.Column = 0;
+			Dragon.Icon = TEXT("Dragon");
+			Dragon.bEliminate = true;
+			Dragon.IconIndex = 0;
+		}
+		else if (Lesson == ECampaignLesson::Gap)
+		{
+			// Gap (seed 11), columns and rows from 1: row 1 Star, Triangle, Heart; row 2 Dragon, Unicorn, Phoenix; row 3
+			// Butterfly, Bee, Ladybug (the solution). The phoenix is given. Its clues in the puzzle's order: the phoenix and
+			// the dragon, the butterfly and the heart, the dragon and the ladybug, the phoenix and the star. The generated
+			// steps, each placement also circling the icon it follows from; they solve it
+			const auto ClueOf = [](int32 Index)
+			{
+				FLessonTutorialFocus Focus;
+				Focus.LessonClueIndex = Index;
+				return Focus;
+			};
+			// Setting or eliminating Icon (its index in the row: IconIndex) in a cell, from the clue; ByRow: the row of an
+			// icon to circle too (in ByColumn), or INDEX_NONE
+			const auto CellStep = [&Steps, &ClueOf](int32 ClueIndex, int32 Row, int32 Column, const TCHAR* Icon, int32 IconIndex,
+				bool bEliminate, int32 ByRow, int32 ByColumn, const FText& Message)
+			{
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { ClueOf(ClueIndex), FLessonTutorialFocus{ INDEX_NONE, Column, Row, Row } };
+				if (ByRow != INDEX_NONE)
+				{
+					Step.Focus.Add(FLessonTutorialFocus{ INDEX_NONE, ByColumn, ByRow, ByRow });
+				}
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = Row;
+				Step.Column = Column;
+				Step.Icon = Icon;
+				Step.bEliminate = bEliminate;
+				Step.IconIndex = IconIndex;
+			};
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ClueOf(0) };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			CellStep(0, 1, 0, TEXT("Dragon"), 0, false, 1, 2, NSLOCTEXT("LessonTutorial", "GapDragonSet",
+				"<icon id=\"Phoenix\"/> is in column 3, so <icon id=\"Dragon\"/> goes here\n"
+				"Set the <icon id=\"Dragon\"/> in this cell."));
+			CellStep(1, 2, 1, TEXT("Butterfly"), 0, true, INDEX_NONE, INDEX_NONE, NSLOCTEXT("LessonTutorial", "GapButterflyMiddle",
+				"Since <icon id=\"Butterfly\"/> and <icon id=\"Heart\"/> have exactly one column between them, "
+				"<icon id=\"Butterfly\"/> can't be in this column\n"
+				"Eliminate the <icon id=\"Butterfly\"/> from this cell."));
+			CellStep(1, 0, 1, TEXT("Heart"), 0, true, INDEX_NONE, INDEX_NONE, NSLOCTEXT("LessonTutorial", "GapHeartMiddle",
+				"Since <icon id=\"Butterfly\"/> and <icon id=\"Heart\"/> have exactly one column between them, "
+				"<icon id=\"Heart\"/> can't be in this column\n"
+				"Eliminate the <icon id=\"Heart\"/> from this cell."));
+			CellStep(2, 2, 2, TEXT("Ladybug"), 2, false, 1, 0, NSLOCTEXT("LessonTutorial", "GapLadybugSet",
+				"<icon id=\"Dragon\"/> is in column 1, so <icon id=\"Ladybug\"/> goes here\n"
+				"Set the <icon id=\"Ladybug\"/> in this cell."));
+			CellStep(1, 0, 2, TEXT("Heart"), 0, false, 2, 0, NSLOCTEXT("LessonTutorial", "GapHeartSet",
+				"<icon id=\"Butterfly\"/> is in column 1, so <icon id=\"Heart\"/> goes here\n"
+				"Set the <icon id=\"Heart\"/> in this cell."));
+			CellStep(3, 0, 0, TEXT("Star"), 2, false, 1, 2, NSLOCTEXT("LessonTutorial", "GapStarSet",
+				"<icon id=\"Phoenix\"/> is in column 3, so <icon id=\"Star\"/> goes here\n"
+				"Set the <icon id=\"Star\"/> in this cell."));
+
+			// That solves the puzzle
+			FLessonTutorialStep& Solved = Steps.AddDefaulted_GetRef();
+			Solved.Focus = { FLessonTutorialFocus{} };
+			Solved.Message = FText::Format(NSLOCTEXT("LessonTutorial", "AutoSolved", "You now understand the basics of how to use the '{0}' clue."),
+				UCampaignTree::GetLessonDisplayName(Lesson));
+			Solved.Place = ETutorialPopupPlace::Bottom;
+			Solved.bFinal = true;
+		}
+		else if (Lesson == ECampaignLesson::SpanNotMid)
+		{
+			// Gap Without (seed 9), columns and rows from 1: row 1 Triangle, Star, Heart; row 2 Dragon, Phoenix, Unicorn;
+			// row 3 Ladybug, Butterfly, Bee (the solution). The heart is given. Its first clue: the heart and the dragon, no
+			// unicorn between them. This first step, then the generated ones (no final step here)
+			FLessonTutorialFocus DragonClue;
+			DragonClue.LessonClueIndex = 0;
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { DragonClue };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			FLessonTutorialStep& Dragon = Steps.AddDefaulted_GetRef();
+			Dragon.Focus = { DragonClue, FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 } };
+			Dragon.Message = NSLOCTEXT("LessonTutorial", "GapWithoutDragonSet",
+				"<icon id=\"Heart\"/> is in column 3, so <icon id=\"Dragon\"/> goes here\n"
+				"Set the <icon id=\"Dragon\"/> in this cell.");
+			Dragon.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Dragon.Row = 1;
+			Dragon.Column = 0;
+			Dragon.Icon = TEXT("Dragon");
+			Dragon.bEliminate = false;
+			Dragon.IconIndex = 0;
+
+			// Not the unicorn between them
+			FLessonTutorialStep& Unicorn = Steps.AddDefaulted_GetRef();
+			Unicorn.Focus = { DragonClue, FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 },
+				FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 } };
+			Unicorn.Message = NSLOCTEXT("LessonTutorial", "GapWithoutUnicorn",
+				"The <icon id=\"Unicorn\"/> can't be in between the <icon id=\"Heart\"/> and the <icon id=\"Dragon\"/>\n"
+				"Eliminate the <icon id=\"Unicorn\"/> here.");
+			Unicorn.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Unicorn.Row = 1;
+			Unicorn.Column = 1;
+			Unicorn.Icon = TEXT("Unicorn");
+			Unicorn.bEliminate = true;
+			Unicorn.IconIndex = 1;
+
+			// That leaves the unicorn in column 3. Its second clue: the triangle and the unicorn, no heart between them
+			FLessonTutorialFocus TriangleClue;
+			TriangleClue.LessonClueIndex = 1;
+			FLessonTutorialStep& Triangle = Steps.AddDefaulted_GetRef();
+			Triangle.Focus = { TriangleClue, FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 }, FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 } };
+			Triangle.Message = NSLOCTEXT("LessonTutorial", "GapWithoutTriangleSet",
+				"<icon id=\"Unicorn\"/> is in column 3 so <icon id=\"Triangle\"/> has to be here. "
+				"Set the <icon id=\"Triangle\"/> in this cell.");
+			Triangle.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Triangle.Row = 0;
+			Triangle.Column = 0;
+			Triangle.Icon = TEXT("Triangle");
+			Triangle.bEliminate = false;
+			Triangle.IconIndex = 1;
+
+			// Its third clue: the triangle and the bee, no heart between them
+			FLessonTutorialFocus BeeClue;
+			BeeClue.LessonClueIndex = 2;
+			FLessonTutorialStep& Bee = Steps.AddDefaulted_GetRef();
+			Bee.Focus = { BeeClue, FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 }, FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 } };
+			Bee.Message = NSLOCTEXT("LessonTutorial", "GapWithoutBeeSet",
+				"<icon id=\"Triangle\"/> is in column 1 so <icon id=\"Bee\"/> has to be here. "
+				"Set the <icon id=\"Bee\"/> in this cell.");
+			Bee.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Bee.Row = 2;
+			Bee.Column = 2;
+			Bee.Icon = TEXT("Bee");
+			Bee.bEliminate = false;
+			Bee.IconIndex = 1;
+
+			// Its fourth clue: the dragon and the unicorn, no ladybug between them. That solves it (the generated ending)
+			FLessonTutorialFocus LadybugClue;
+			LadybugClue.LessonClueIndex = 3;
+			FLessonTutorialStep& Ladybug = Steps.AddDefaulted_GetRef();
+			Ladybug.Focus = { LadybugClue, FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 }, FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 },
+				FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 } };
+			Ladybug.Message = NSLOCTEXT("LessonTutorial", "GapWithoutLadybug",
+				"<icon id=\"Dragon\"/> is left of here, <icon id=\"Unicorn\"/> is right of here, so <icon id=\"Ladybug\"/> "
+				"can't be here. Eliminate the <icon id=\"Ladybug\"/> from this cell.");
+			Ladybug.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Ladybug.Row = 2;
+			Ladybug.Column = 1;
+			Ladybug.Icon = TEXT("Ladybug");
+			Ladybug.bEliminate = true;
+			Ladybug.IconIndex = 2;
+		}
+		else if (Lesson == ECampaignLesson::LeftOf)
+		{
+			// Left Of (seed 8), columns and rows from 1: row 1 Triangle, Heart, Star; row 2 Phoenix, Dragon, Unicorn; row 3
+			// Ladybug, Bee, Butterfly (the solution). The triangle is given. Its Left Of clues in the puzzle's order: the
+			// phoenix left of the unicorn, the bee left of the butterfly, the phoenix left of the bee. The generated first
+			// steps, then the bee out of column 1 too (it's right of the phoenix), the phoenix placed; then the ending
+			const auto ClueOf = [](int32 Index)
+			{
+				FLessonTutorialFocus Focus;
+				Focus.LessonClueIndex = Index;
+				return Focus;
+			};
+			// Eliminating Icon (its index in the row: IconIndex) from a cell, from the clue
+			const auto Eliminate = [&Steps, &ClueOf](int32 ClueIndex, int32 Row, int32 Column, const TCHAR* Icon, int32 IconIndex,
+				const FText& Message)
+			{
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { ClueOf(ClueIndex), FLessonTutorialFocus{ INDEX_NONE, Column, Row, Row } };
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = Row;
+				Step.Column = Column;
+				Step.Icon = Icon;
+				Step.bEliminate = true;
+				Step.IconIndex = IconIndex;
+			};
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ClueOf(0) };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			Eliminate(0, 1, 0, TEXT("Unicorn"), 1, NSLOCTEXT("LessonTutorial", "LeftOfUnicornFirst",
+				"Since <icon id=\"Unicorn\"/> is somewhere right of <icon id=\"Phoenix\"/>, it can't be in the first column\n"
+				"Eliminate the <icon id=\"Unicorn\"/> from this cell."));
+			Eliminate(1, 2, 0, TEXT("Butterfly"), 0, NSLOCTEXT("LessonTutorial", "LeftOfButterflyFirst",
+				"Since <icon id=\"Butterfly\"/> is somewhere right of <icon id=\"Bee\"/>, it can't be in the first column\n"
+				"Eliminate the <icon id=\"Butterfly\"/> from this cell."));
+			Eliminate(1, 2, 2, TEXT("Bee"), 1, NSLOCTEXT("LessonTutorial", "LeftOfBeeLast",
+				"Since <icon id=\"Bee\"/> is somewhere left of <icon id=\"Butterfly\"/>, it can't be in the last column\n"
+				"Eliminate the <icon id=\"Bee\"/> from this cell."));
+			Eliminate(2, 2, 0, TEXT("Bee"), 1, NSLOCTEXT("LessonTutorial", "LeftOfBeeFirst",
+				"Since <icon id=\"Bee\"/> is somewhere right of <icon id=\"Phoenix\"/>, it can't be in the first column\n"
+				"Eliminate the <icon id=\"Bee\"/> from this cell."));
+
+			// That leaves the bee in the middle: the phoenix left of it
+			FLessonTutorialStep& Phoenix = Steps.AddDefaulted_GetRef();
+			Phoenix.Focus = { ClueOf(2), FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 } };
+			Phoenix.Message = NSLOCTEXT("LessonTutorial", "LeftOfPhoenixSet",
+				"<icon id=\"Phoenix\"/> is left of <icon id=\"Bee\"/>, this is the only spot left of the <icon id=\"Bee\"/> "
+				"so the <icon id=\"Phoenix\"/> goes here\nSet the <icon id=\"Phoenix\"/> in this cell.");
+			Phoenix.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Phoenix.Row = 1;
+			Phoenix.Column = 0;
+			Phoenix.Icon = TEXT("Phoenix");
+			Phoenix.bEliminate = false;
+			Phoenix.IconIndex = 2;
+
+			// The ending, before the puzzle is solved
+			FLessonTutorialStep& Done = Steps.AddDefaulted_GetRef();
+			Done.Focus = { FLessonTutorialFocus{} };
+			Done.Message = FText::Format(NSLOCTEXT("LessonTutorial", "AutoSolved", "You now understand the basics of how to use the '{0}' clue."),
+				UCampaignTree::GetLessonDisplayName(Lesson));
+			Done.Place = ETutorialPopupPlace::Bottom;
+			Done.bFinal = true;
+		}
+		else if (Lesson == ECampaignLesson::NotLeftOf)
+		{
+			// Not Left Of (seed 30), columns and rows from 1: row 1 Triangle, Star, Heart; row 2 Phoenix, Dragon, Unicorn;
+			// row 3 Bee, Butterfly, Ladybug (the solution). Its first clue: the star not left of the triangle
+			FLessonTutorialFocus StarClue;
+			StarClue.LessonClueIndex = 0;
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { StarClue };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			FLessonTutorialStep& Star = Steps.AddDefaulted_GetRef();
+			Star.Focus = { StarClue, FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 } };
+			Star.Message = NSLOCTEXT("LessonTutorial", "NotLeftOfStar",
+				"Since <icon id=\"Star\"/> and <icon id=\"Triangle\"/> are in the same row, the <icon id=\"Star\"/> can't be "
+				"here because it would then be left of wherever the <icon id=\"Triangle\"/> is.\n"
+				"Eliminate the <icon id=\"Star\"/> from this cell.");
+			Star.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Star.Row = 0;
+			Star.Column = 0;
+			Star.Icon = TEXT("Star");
+			Star.bEliminate = true;
+			Star.IconIndex = 2;
+
+			FLessonTutorialStep& Triangle = Steps.AddDefaulted_GetRef();
+			Triangle.Focus = { StarClue, FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 } };
+			Triangle.Message = NSLOCTEXT("LessonTutorial", "NotLeftOfTriangle",
+				"Since <icon id=\"Star\"/> and <icon id=\"Triangle\"/> are in the same row, the <icon id=\"Triangle\"/> can't be "
+				"here because it would then be right of wherever the <icon id=\"Star\"/> is.\n"
+				"Eliminate the <icon id=\"Triangle\"/> from this cell.");
+			Triangle.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Triangle.Row = 0;
+			Triangle.Column = 2;
+			Triangle.Icon = TEXT("Triangle");
+			Triangle.bEliminate = true;
+			Triangle.IconIndex = 1;
+
+			// Its fourth clue: the heart not left of the star
+			FLessonTutorialFocus HeartClue;
+			HeartClue.LessonClueIndex = 3;
+			FLessonTutorialStep& Heart = Steps.AddDefaulted_GetRef();
+			Heart.Focus = { HeartClue, FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 } };
+			Heart.Message = NSLOCTEXT("LessonTutorial", "NotLeftOfHeart",
+				"Since <icon id=\"Heart\"/> and <icon id=\"Star\"/> are in the same row, the <icon id=\"Heart\"/> can't be "
+				"here because it would then be left of wherever the <icon id=\"Star\"/> is.\n"
+				"Eliminate the <icon id=\"Heart\"/> from this cell.");
+			Heart.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Heart.Row = 0;
+			Heart.Column = 0;
+			Heart.Icon = TEXT("Heart");
+			Heart.bEliminate = true;
+			Heart.IconIndex = 0;
+
+			FLessonTutorialStep& Star2 = Steps.AddDefaulted_GetRef();
+			Star2.Focus = { HeartClue, FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 } };
+			Star2.Message = NSLOCTEXT("LessonTutorial", "NotLeftOfStarLast",
+				"Since <icon id=\"Heart\"/> and <icon id=\"Star\"/> are in the same row, the <icon id=\"Star\"/> can't be "
+				"here because it would then be right of wherever the <icon id=\"Heart\"/> is.\n"
+				"Eliminate the <icon id=\"Star\"/> from this cell.");
+			Star2.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Star2.Row = 0;
+			Star2.Column = 2;
+			Star2.Icon = TEXT("Star");
+			Star2.bEliminate = true;
+			Star2.IconIndex = 2;
+
+			// Then the generated ones, with the icons they follow from circled too, up to the phoenix out of column 3
+			// Its second clue: the unicorn not left of the star (now in column 2)
+			FLessonTutorialFocus UnicornClue;
+			UnicornClue.LessonClueIndex = 1;
+			FLessonTutorialStep& Unicorn = Steps.AddDefaulted_GetRef();
+			Unicorn.Focus = { UnicornClue, FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 } };
+			Unicorn.Message = NSLOCTEXT("LessonTutorial", "NotLeftOfUnicorn",
+				"<icon id=\"Star\"/> is in column 2, so <icon id=\"Unicorn\"/> can't be here\n"
+				"Eliminate the <icon id=\"Unicorn\"/> from this cell.");
+			Unicorn.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Unicorn.Row = 1;
+			Unicorn.Column = 0;
+			Unicorn.Icon = TEXT("Unicorn");
+			Unicorn.bEliminate = true;
+			Unicorn.IconIndex = 1;
+
+			// Its vertical clue (the only one shown): the heart over the ladybug
+			FLessonTutorialFocus VerticalClue;
+			VerticalClue.VerticalClue = 0;
+			FLessonTutorialStep& Ladybug = Steps.AddDefaulted_GetRef();
+			Ladybug.Focus = { VerticalClue, FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 } };
+			Ladybug.Message = NSLOCTEXT("LessonTutorial", "NotLeftOfLadybug",
+				"<icon id=\"Heart\"/> is in column 3, so <icon id=\"Ladybug\"/> can't be here\n"
+				"Eliminate the <icon id=\"Ladybug\"/> from this cell.");
+			Ladybug.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Ladybug.Row = 2;
+			Ladybug.Column = 1;
+			Ladybug.Icon = TEXT("Ladybug");
+			Ladybug.bEliminate = true;
+			Ladybug.IconIndex = 2;
+
+			// Its third clue: the butterfly (now in column 2) not left of the phoenix
+			FLessonTutorialFocus PhoenixClue;
+			PhoenixClue.LessonClueIndex = 2;
+			FLessonTutorialStep& Phoenix = Steps.AddDefaulted_GetRef();
+			Phoenix.Focus = { PhoenixClue, FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 } };
+			Phoenix.Message = NSLOCTEXT("LessonTutorial", "NotLeftOfPhoenix",
+				"<icon id=\"Butterfly\"/> is in column 2, so <icon id=\"Phoenix\"/> can't be here\n"
+				"Eliminate the <icon id=\"Phoenix\"/> from this cell.");
+			Phoenix.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Phoenix.Row = 1;
+			Phoenix.Column = 2;
+			Phoenix.Icon = TEXT("Phoenix");
+			Phoenix.bEliminate = true;
+			Phoenix.IconIndex = 2;
+
+			// The ending, before the puzzle is solved
+			FLessonTutorialStep& Done = Steps.AddDefaulted_GetRef();
+			Done.Focus = { FLessonTutorialFocus{} };
+			Done.Message = FText::Format(NSLOCTEXT("LessonTutorial", "AutoSolved", "You now understand the basics of how to use the '{0}' clue."),
+				UCampaignTree::GetLessonDisplayName(Lesson));
+			Done.Place = ETutorialPopupPlace::Bottom;
+			Done.bFinal = true;
+		}
+		else if (Lesson == ECampaignLesson::Between)
+		{
+			// Between (seed 88, 4x4), columns and rows from 1: row 1 Heart, Star, Crescent, Triangle; row 2 Phoenix, Dragon,
+			// Unicorn, Griffin; row 3 Butterfly, Snail, Ladybug, Bee; row 4 Pear, Apple, Orange, Peach (the solution). The
+			// ladybug and the dragon are given. Its first two Between clues: the star between the
+			// crescent and the pear, the ladybug between the star and the triangle. These first steps, then the generated ones
+			// (no final step here)
+			const auto ClueOf = [](int32 Index)
+			{
+				FLessonTutorialFocus Focus;
+				Focus.LessonClueIndex = Index;
+				return Focus;
+			};
+			// Eliminating Icon (its index in the row: IconIndex) from a cell, from the clue
+			const auto Eliminate = [&Steps, &ClueOf](int32 ClueIndex, int32 Row, int32 Column, const TCHAR* Icon, int32 IconIndex,
+				const FText& Message)
+			{
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { ClueOf(ClueIndex), FLessonTutorialFocus{ INDEX_NONE, Column, Row, Row } };
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = Row;
+				Step.Column = Column;
+				Step.Icon = Icon;
+				Step.bEliminate = true;
+				Step.IconIndex = IconIndex;
+			};
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ClueOf(0) };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			for (const int32 Column : { 0, 3 })
+			{
+				Eliminate(0, 0, Column, TEXT("Star"), 2, NSLOCTEXT("LessonTutorial", "BetweenStarEnd",
+					"Since <icon id=\"Star\"/> is between <icon id=\"Crescent\"/> and <icon id=\"Pear\"/>, it can't be in the "
+					"first or last column\nEliminate the <icon id=\"Star\"/> from this cell."));
+			}
+			// The ladybug (given, column 3) is between the star and the triangle: neither is in its column
+			Eliminate(1, 0, 2, TEXT("Star"), 2, NSLOCTEXT("LessonTutorial", "BetweenStarLadybug",
+				"<icon id=\"Ladybug\"/> is between <icon id=\"Star\"/> and <icon id=\"Triangle\"/>, and <icon id=\"Ladybug\"/> "
+				"is in column 3, so <icon id=\"Star\"/> can't be here\nEliminate the <icon id=\"Star\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 });	// and the ladybug
+			Eliminate(1, 0, 2, TEXT("Triangle"), 1, NSLOCTEXT("LessonTutorial", "BetweenTriangleLadybug",
+				"<icon id=\"Ladybug\"/> is between <icon id=\"Star\"/> and <icon id=\"Triangle\"/>, and <icon id=\"Ladybug\"/> "
+				"is in column 3, so <icon id=\"Triangle\"/> can't be here\nEliminate the <icon id=\"Triangle\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 });	// and the ladybug
+			// That leaves the star in column 2: the pear (between them, the first clue) isn't in its column
+			Eliminate(0, 3, 1, TEXT("Pear"), 2, NSLOCTEXT("LessonTutorial", "BetweenPearStar",
+				"<icon id=\"Star\"/> is between <icon id=\"Crescent\"/> and <icon id=\"Pear\"/>, and <icon id=\"Star\"/> "
+				"is in column 2, so <icon id=\"Pear\"/> can't be here\nEliminate the <icon id=\"Pear\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 });	// and the star
+			// The star (set, column 2) and the ladybug (column 3): the triangle, the other side of the ladybug, in column 4
+			Eliminate(1, 0, 3, TEXT("Triangle"), 1, NSLOCTEXT("LessonTutorial", "BetweenTriangleSet",
+				"<icon id=\"Star\"/> is in column 2 and <icon id=\"Ladybug\"/> is in column 3, so this is the only column where "
+				"<icon id=\"Triangle\"/> fits the clue\nSet the <icon id=\"Triangle\"/> in this cell."));
+			Steps.Last().bEliminate = false;
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 });	// the star
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 });	// and the ladybug
+			// Its third Between clue: the orange between the peach and the given dragon (column 2). Left of the dragon there's
+			// no room for the peach past it, so the orange is in column 3
+			Eliminate(2, 3, 2, TEXT("Orange"), 1, NSLOCTEXT("LessonTutorial", "BetweenOrangeSet",
+				"<icon id=\"Orange\"/> is between <icon id=\"Peach\"/> and <icon id=\"Dragon\"/>, and <icon id=\"Dragon\"/> "
+				"is in column 2. Column 3 is the only place <icon id=\"Orange\"/> fits with room for <icon id=\"Peach\"/> on "
+				"its other side\nSet the <icon id=\"Orange\"/> in this cell."));
+			Steps.Last().bEliminate = false;
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 });	// and the dragon
+			// The same clue: the peach on the other side of the orange, column 4
+			Eliminate(2, 3, 3, TEXT("Peach"), 3, NSLOCTEXT("LessonTutorial", "BetweenPeachSet",
+				"<icon id=\"Dragon\"/> is in column 2 and <icon id=\"Orange\"/> is in column 3, so <icon id=\"Peach\"/> goes here"
+				"\nSet the <icon id=\"Peach\"/> in this cell."));
+			Steps.Last().bEliminate = false;
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 });	// the dragon
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 3, 3 });	// and the orange
+			// That sets the pear in column 1. The first clue: the crescent, the other side of the star, in column 3
+			Eliminate(0, 0, 2, TEXT("Crescent"), 3, NSLOCTEXT("LessonTutorial", "BetweenCrescentSet",
+				"<icon id=\"Pear\"/> is in column 1 and <icon id=\"Star\"/> is in column 2, so <icon id=\"Crescent\"/> has to be "
+				"right of column 2. There's no <icon id=\"Crescent\"/> in column 4, so it goes here"
+				"\nSet the <icon id=\"Crescent\"/> in this cell."));
+			Steps.Last().bEliminate = false;
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 0, 3, 3 });	// the pear
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 });	// and the star
+			// Its fourth Between clue: the crescent between the peach and the phoenix; the dragon is in column 2
+			Eliminate(3, 1, 0, TEXT("Phoenix"), 2, NSLOCTEXT("LessonTutorial", "BetweenPhoenixSet",
+				"<icon id=\"Crescent\"/> is between <icon id=\"Peach\"/> and <icon id=\"Phoenix\"/>\nThe only place "
+				"<icon id=\"Phoenix\"/> can be is column 1. Set the <icon id=\"Phoenix\"/> in this cell."));
+			Steps.Last().bEliminate = false;
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 3, 3, 3 });	// the peach
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 });	// and the crescent
+			// Its fifth Between clue: the unicorn between the phoenix (now column 1) and the griffin; the dragon is in column 2
+			Eliminate(4, 1, 2, TEXT("Griffin"), 3, NSLOCTEXT("LessonTutorial", "BetweenGriffin",
+				"<icon id=\"Unicorn\"/> is between <icon id=\"Phoenix\"/> and <icon id=\"Griffin\"/>, and <icon id=\"Phoenix\"/> "
+				"is in column 1. If <icon id=\"Griffin\"/> were here, <icon id=\"Unicorn\"/> would have to be in column 2, but "
+				"<icon id=\"Dragon\"/> is there\nEliminate the <icon id=\"Griffin\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 });	// and the phoenix
+			// Its sixth Between clue: the snail between the orange and the pear
+			Eliminate(5, 2, 1, TEXT("Snail"), 3, NSLOCTEXT("LessonTutorial", "BetweenSnailSet",
+				"<icon id=\"Pear\"/> is in column 1 and <icon id=\"Orange\"/> is in column 3, so this is the only column where "
+				"<icon id=\"Snail\"/> fits the clue\nSet the <icon id=\"Snail\"/> in this cell."));
+			Steps.Last().bEliminate = false;
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 0, 3, 3 });	// the pear
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 3, 3 });	// and the orange
+			// Its seventh: the star between the butterfly and the unicorn (the generated ending follows, solved)
+			Eliminate(6, 2, 0, TEXT("Butterfly"), 0, NSLOCTEXT("LessonTutorial", "BetweenButterflySet",
+				"<icon id=\"Star\"/> is in column 2 and <icon id=\"Unicorn\"/> is in column 3, so this is the only column where "
+				"<icon id=\"Butterfly\"/> fits the clue\nSet the <icon id=\"Butterfly\"/> in this cell."));
+			Steps.Last().bEliminate = false;
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 });	// the star
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 });	// and the unicorn
+		}
+		else if (Lesson == ECampaignLesson::Chain)
+		{
+			// Chain (seed 193, 4x4), columns from 1. Its first clue: the butterfly, the dragon, the triangle, left to right; the
+			// phoenix (column 2) is given. These first steps, then the generated ones (no final step here)
+			FLessonTutorialFocus ChainClue;
+			ChainClue.LessonClueIndex = 0;
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ChainClue };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			const auto DragonOut = [&Steps, &ChainClue](int32 Column, const FText& Message)
+			{
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { ChainClue, FLessonTutorialFocus{ INDEX_NONE, Column, 1, 1 } };
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = 1;
+				Step.Column = Column;
+				Step.Icon = TEXT("Dragon");
+				Step.bEliminate = true;
+				Step.IconIndex = 0;
+			};
+			DragonOut(0, NSLOCTEXT("LessonTutorial", "ChainDragonFirst",
+				"Since <icon id=\"Dragon\"/> has <icon id=\"Butterfly\"/> to its left, it can't be in the first column"
+				"\nEliminate the <icon id=\"Dragon\"/> from this cell."));
+			DragonOut(3, NSLOCTEXT("LessonTutorial", "ChainDragonLast",
+				"Since <icon id=\"Dragon\"/> has <icon id=\"Triangle\"/> to its right, it can't be in the last column"
+				"\nEliminate the <icon id=\"Dragon\"/> from this cell."));
+
+			// That leaves the dragon in column 3: the triangle, right of it, in column 4
+			FLessonTutorialStep& Triangle = Steps.AddDefaulted_GetRef();
+			Triangle.Focus = { ChainClue, FLessonTutorialFocus{ INDEX_NONE, 3, 0, 0 }, FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 } };
+			Triangle.Message = NSLOCTEXT("LessonTutorial", "ChainTriangle",
+				"<icon id=\"Dragon\"/> is in column 3, <icon id=\"Triangle\"/> is to the right of the <icon id=\"Dragon\"/>"
+				"\nSet the <icon id=\"Triangle\"/> in this cell.");
+			Triangle.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Triangle.Row = 0;
+			Triangle.Column = 3;
+			Triangle.Icon = TEXT("Triangle");
+			Triangle.bEliminate = false;
+			Triangle.IconIndex = 1;
+
+			// The butterfly, left of both, out of columns 3 and 4
+			for (const int32 Column : { 2, 3 })
+			{
+				FLessonTutorialStep& Butterfly = Steps.AddDefaulted_GetRef();
+				Butterfly.Focus = { ChainClue, FLessonTutorialFocus{ INDEX_NONE, Column, 2, 2 }, FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 },
+					FLessonTutorialFocus{ INDEX_NONE, 3, 0, 0 } };
+				Butterfly.Message = NSLOCTEXT("LessonTutorial", "ChainButterfly",
+					"<icon id=\"Butterfly\"/> has to be left of <icon id=\"Dragon\"/>\nEliminate the <icon id=\"Butterfly\"/> from this cell.");
+				Butterfly.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Butterfly.Row = 2;
+				Butterfly.Column = Column;
+				Butterfly.Icon = TEXT("Butterfly");
+				Butterfly.bEliminate = true;
+				Butterfly.IconIndex = 0;
+			}
+
+			// Its second clue: the orange, the crescent, the triangle (column 4): the orange out of columns 4 and 3
+			FLessonTutorialFocus OrangeClue;
+			OrangeClue.LessonClueIndex = 1;
+			const auto OrangeOut = [&Steps, &OrangeClue](int32 Column, const FText& Message)
+			{
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { OrangeClue, FLessonTutorialFocus{ INDEX_NONE, Column, 3, 3 }, FLessonTutorialFocus{ INDEX_NONE, 3, 0, 0 } };
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = 3;
+				Step.Column = Column;
+				Step.Icon = TEXT("Orange");
+				Step.bEliminate = true;
+				Step.IconIndex = 1;
+			};
+			OrangeOut(3, NSLOCTEXT("LessonTutorial", "ChainOrangeLast",
+				"<icon id=\"Orange\"/> has to be left of <icon id=\"Triangle\"/>, and <icon id=\"Triangle\"/> is in column 4"
+				"\nEliminate the <icon id=\"Orange\"/> from this cell."));
+			OrangeOut(2, NSLOCTEXT("LessonTutorial", "ChainOrangeThird",
+				"<icon id=\"Crescent\"/> has to be between <icon id=\"Orange\"/> and <icon id=\"Triangle\"/>, so there's no room "
+				"for <icon id=\"Orange\"/> in column 3\nEliminate the <icon id=\"Orange\"/> from this cell."));
+
+			// That sets the orange in column 2 (the apple is given in column 1): the crescent between it and the triangle
+			FLessonTutorialStep& Crescent = Steps.AddDefaulted_GetRef();
+			Crescent.Focus = { OrangeClue, FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 }, FLessonTutorialFocus{ INDEX_NONE, 3, 0, 0 },
+				FLessonTutorialFocus{ INDEX_NONE, 1, 3, 3 } };
+			Crescent.Message = NSLOCTEXT("LessonTutorial", "ChainCrescent",
+				"<icon id=\"Orange\"/> is in column 2 and <icon id=\"Triangle\"/> is in column 4, so this is the only column where "
+				"<icon id=\"Crescent\"/> fits the clue\nSet the <icon id=\"Crescent\"/> in this cell.");
+			Crescent.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Crescent.Row = 0;
+			Crescent.Column = 2;
+			Crescent.Icon = TEXT("Crescent");
+			Crescent.bEliminate = false;
+			Crescent.IconIndex = 3;
+
+			// Its third clue: the apple (given, column 1), the star, the griffin
+			FLessonTutorialFocus StarClue;
+			StarClue.LessonClueIndex = 2;
+			FLessonTutorialStep& Star = Steps.AddDefaulted_GetRef();
+			Star.Focus = { StarClue, FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 }, FLessonTutorialFocus{ INDEX_NONE, 0, 3, 3 } };
+			Star.Message = NSLOCTEXT("LessonTutorial", "ChainStar",
+				"<icon id=\"Star\"/> has to be right of <icon id=\"Apple\"/>, and <icon id=\"Apple\"/> is in column 1"
+				"\nEliminate the <icon id=\"Star\"/> from this cell.");
+			Star.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Star.Row = 0;
+			Star.Column = 0;
+			Star.Icon = TEXT("Star");
+			Star.bEliminate = true;
+			Star.IconIndex = 2;
+
+			// The same clue: the griffin, right of the star (now column 2), in column 4 (the dragon is in column 3)
+			FLessonTutorialStep& Griffin = Steps.AddDefaulted_GetRef();
+			Griffin.Focus = { StarClue, FLessonTutorialFocus{ INDEX_NONE, 3, 1, 1 }, FLessonTutorialFocus{ INDEX_NONE, 0, 3, 3 },
+				FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 } };
+			Griffin.Message = NSLOCTEXT("LessonTutorial", "ChainGriffin",
+				"<icon id=\"Apple\"/> is in column 1 and <icon id=\"Star\"/> is in column 2, so <icon id=\"Griffin\"/> has to be "
+				"right of column 2. There's no <icon id=\"Griffin\"/> in column 3, so it goes here"
+				"\nSet the <icon id=\"Griffin\"/> in this cell.");
+			Griffin.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Griffin.Row = 1;
+			Griffin.Column = 3;
+			Griffin.Icon = TEXT("Griffin");
+			Griffin.bEliminate = false;
+			Griffin.IconIndex = 3;
+
+			// Its fourth clue: the bee, the orange (column 2), the snail
+			FLessonTutorialFocus BeeClue;
+			BeeClue.LessonClueIndex = 3;
+			FLessonTutorialStep& Bee = Steps.AddDefaulted_GetRef();
+			Bee.Focus = { BeeClue, FLessonTutorialFocus{ INDEX_NONE, 0, 2, 2 }, FLessonTutorialFocus{ INDEX_NONE, 1, 3, 3 } };
+			Bee.Message = NSLOCTEXT("LessonTutorial", "ChainBee",
+				"<icon id=\"Orange\"/> is in column 2, so <icon id=\"Bee\"/> goes here\nSet the <icon id=\"Bee\"/> in this cell.");
+			Bee.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Bee.Row = 2;
+			Bee.Column = 0;
+			Bee.Icon = TEXT("Bee");
+			Bee.bEliminate = false;
+			Bee.IconIndex = 1;
+
+			// Its sixth clue: the phoenix, the snail, the pear
+			FLessonTutorialFocus SnailClue;
+			SnailClue.LessonClueIndex = 5;
+			FLessonTutorialStep& Snail = Steps.AddDefaulted_GetRef();
+			Snail.Focus = { SnailClue, FLessonTutorialFocus{ INDEX_NONE, 3, 2, 2 } };
+			Snail.Message = NSLOCTEXT("LessonTutorial", "ChainSnail",
+				"<icon id=\"Snail\"/> has to be left of <icon id=\"Pear\"/>\nEliminate the <icon id=\"Snail\"/> from this cell.");
+			Snail.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Snail.Row = 2;
+			Snail.Column = 3;
+			Snail.Icon = TEXT("Snail");
+			Snail.bEliminate = true;
+			Snail.IconIndex = 3;
+
+			// That sets the snail in column 3: the pear, right of it, in column 4 (the peach then fills column 3, solving it;
+			// the generated ending follows)
+			FLessonTutorialStep& Pear = Steps.AddDefaulted_GetRef();
+			Pear.Focus = { SnailClue, FLessonTutorialFocus{ INDEX_NONE, 3, 3, 3 }, FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 },
+				FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 } };
+			Pear.Message = NSLOCTEXT("LessonTutorial", "ChainPear",
+				"<icon id=\"Phoenix\"/> is in column 2 and <icon id=\"Snail\"/> is in column 3, so this is the only column where "
+				"<icon id=\"Pear\"/> fits the clue\nSet the <icon id=\"Pear\"/> in this cell.");
+			Pear.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Pear.Row = 3;
+			Pear.Column = 3;
+			Pear.Icon = TEXT("Pear");
+			Pear.bEliminate = false;
+			Pear.IconIndex = 2;
+		}
+		else if (Lesson == ECampaignLesson::AllApart)
+		{
+			// All Apart (seed 14), columns and rows from 1: row 1 Star, Triangle, Heart; row 2 Dragon, Unicorn, Phoenix; row 3
+			// Bee, Ladybug, Butterfly (the solution). The unicorn is given. Its clues: the phoenix, the ladybug, the star; the
+			// bee, the triangle, the phoenix; the butterfly, the unicorn, the star. All Apart only ever eliminates: the phoenix's
+			// column, the unicorn's, the star's; that solves it (the generated ending follows)
+			const auto ClueOf = [](int32 Index)
+			{
+				FLessonTutorialFocus Focus;
+				Focus.LessonClueIndex = Index;
+				return Focus;
+			};
+			const auto Eliminate = [&Steps, &ClueOf](int32 ClueIndex, int32 Row, int32 Column, const TCHAR* Icon, int32 IconIndex,
+				const FText& Message)
+			{
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { ClueOf(ClueIndex), FLessonTutorialFocus{ INDEX_NONE, Column, Row, Row } };
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = Row;
+				Step.Column = Column;
+				Step.Icon = Icon;
+				Step.bEliminate = true;
+				Step.IconIndex = IconIndex;
+			};
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ClueOf(0) };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			Eliminate(0, 2, 2, TEXT("Ladybug"), 2, NSLOCTEXT("LessonTutorial", "AllApartLadybug",
+				"<icon id=\"Phoenix\"/> is in this column, so <icon id=\"Ladybug\"/> can't be here"
+				"\nEliminate the <icon id=\"Ladybug\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 });	// and the phoenix
+			Eliminate(0, 0, 2, TEXT("Star"), 2, NSLOCTEXT("LessonTutorial", "AllApartStar",
+				"<icon id=\"Phoenix\"/> is in this column, so <icon id=\"Star\"/> can't be here"
+				"\nEliminate the <icon id=\"Star\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 });	// and the phoenix
+			Eliminate(1, 2, 2, TEXT("Bee"), 1, NSLOCTEXT("LessonTutorial", "AllApartBee",
+				"<icon id=\"Phoenix\"/> is in this column, so <icon id=\"Bee\"/> can't be here"
+				"\nEliminate the <icon id=\"Bee\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 });	// and the phoenix
+			Eliminate(1, 0, 2, TEXT("Triangle"), 1, NSLOCTEXT("LessonTutorial", "AllApartTriangle",
+				"<icon id=\"Phoenix\"/> is in this column, so <icon id=\"Triangle\"/> can't be here"
+				"\nEliminate the <icon id=\"Triangle\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 1, 1 });	// and the phoenix
+			// The third clue: the star out of the given unicorn's column
+			Eliminate(2, 0, 1, TEXT("Star"), 2, NSLOCTEXT("LessonTutorial", "AllApartStarUnicorn",
+				"<icon id=\"Unicorn\"/> is in this column, so <icon id=\"Star\"/> can't be here"
+				"\nEliminate the <icon id=\"Star\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 });	// and the unicorn
+			// That sets the star in column 1. The first clue: the ladybug out of the star's column
+			Eliminate(0, 2, 0, TEXT("Ladybug"), 2, NSLOCTEXT("LessonTutorial", "AllApartLadybugStar",
+				"<icon id=\"Star\"/> is in this column, so <icon id=\"Ladybug\"/> can't be here"
+				"\nEliminate the <icon id=\"Ladybug\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 0, 0, 0 });	// and the star
+		}
+		else if (Lesson == ECampaignLesson::EitherOr)
+		{
+			// Either Or (seed 12), columns and rows from 1: row 1 Star, Heart, Triangle; row 2 Dragon, Unicorn, Phoenix; row 3
+			// Ladybug, Butterfly, Bee (the solution). The star and the bee are given (the bee by ApplyLessonTutorialSetup). Its
+			// clues: the triangle with the unicorn or the bee; the heart with the dragon or the butterfly; (the third unused);
+			// the star with the dragon or the bee. These steps solve it (the generated ending follows)
+			const auto ClueOf = [](int32 Index)
+			{
+				FLessonTutorialFocus Focus;
+				Focus.LessonClueIndex = Index;
+				return Focus;
+			};
+			const auto CellStep = [&Steps, &ClueOf](int32 ClueIndex, int32 Row, int32 Column, const TCHAR* Icon, int32 IconIndex,
+				bool bEliminate, const FText& Message)
+			{
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { ClueOf(ClueIndex), FLessonTutorialFocus{ INDEX_NONE, Column, Row, Row } };
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = Row;
+				Step.Column = Column;
+				Step.Icon = Icon;
+				Step.bEliminate = bEliminate;
+				Step.IconIndex = IconIndex;
+			};
+			// The other cells of a column, each its own circle
+			const auto AlsoColumn = [&Steps](int32 Column, int32 SkipRow)
+			{
+				for (int32 Row = 0; Row < 3; Row++)
+				{
+					if (Row != SkipRow)
+					{
+						Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, Column, Row, Row });
+					}
+				}
+			};
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { ClueOf(0) };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			CellStep(0, 1, 2, TEXT("Unicorn"), 1, true, NSLOCTEXT("LessonTutorial", "EitherOrUnicorn",
+				"<icon id=\"Bee\"/> is in this column, so <icon id=\"Unicorn\"/> can't be here"
+				"\nEliminate the <icon id=\"Unicorn\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 });	// and the bee
+			CellStep(3, 1, 0, TEXT("Dragon"), 0, false, NSLOCTEXT("LessonTutorial", "EitherOrDragon",
+				"<icon id=\"Star\"/> is in this column and <icon id=\"Bee\"/> can't be, so <icon id=\"Dragon\"/> goes here too"
+				"\nSet the <icon id=\"Dragon\"/> in this cell."));
+			AlsoColumn(0, 1);
+			CellStep(1, 2, 0, TEXT("Butterfly"), 0, true, NSLOCTEXT("LessonTutorial", "EitherOrButterfly",
+				"<icon id=\"Dragon\"/> is in this column, so <icon id=\"Butterfly\"/> can't be here"
+				"\nEliminate the <icon id=\"Butterfly\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 });	// and the dragon
+			CellStep(1, 0, 2, TEXT("Heart"), 0, true, NSLOCTEXT("LessonTutorial", "EitherOrHeart",
+				"Neither <icon id=\"Dragon\"/> nor <icon id=\"Butterfly\"/> can be in this column, so <icon id=\"Heart\"/> can't be here"
+				"\nEliminate the <icon id=\"Heart\"/> from this cell."));
+			AlsoColumn(2, 0);
+		}
+		else if (Lesson == ECampaignLesson::NextToEitherOr)
+		{
+			// Either Neighbor (seed 1205, 4x4), columns and rows from 1: row 1 Triangle, Star, Crescent, Heart; row 2 Unicorn,
+			// Phoenix, Dragon, Griffin; row 3 Snail, Butterfly, Ladybug, Bee; row 4 Apple, Peach, Orange, Pear (the solution).
+			// The heart and the snail are given. Its first clue: the unicorn next to the butterfly or the heart, not both.
+			// These first steps, then the generated ones (no final step here)
+			FLessonTutorialFocus UnicornClue;
+			UnicornClue.LessonClueIndex = 0;
+			const FLessonTutorialFocus Heart{ INDEX_NONE, 3, 0, 0 };
+			const FLessonTutorialFocus UnicornCell{ INDEX_NONE, 2, 1, 1 };	// row 2, column 3
+
+			FLessonTutorialStep& Clue = Steps.AddDefaulted_GetRef();
+			Clue.Focus = { UnicornClue };
+			Clue.Message = MakeLessonClueIntro(Lesson);
+			Clue.Place = ETutorialPopupPlace::ClueCloseUp;
+
+			// One wing known (the heart, column 4): the other wing not in its column
+			FLessonTutorialStep& Wing = Steps.AddDefaulted_GetRef();
+			Wing.Focus = { UnicornClue, Heart, UnicornCell, FLessonTutorialFocus{ INDEX_NONE, 3, 2, 2 } };
+			Wing.Message = NSLOCTEXT("LessonTutorial", "NeighborWing",
+				"When one wing of the Either Neighbor clue is known, the opposite wing can't be in the same column.");
+			Wing.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+
+			FLessonTutorialStep& Butterfly = Steps.AddDefaulted_GetRef();
+			Butterfly.Focus = Wing.Focus;
+			Butterfly.Message = NSLOCTEXT("LessonTutorial", "NeighborButterfly",
+				"If the <icon id=\"Unicorn\"/> was in column 3, it would be next to <icon id=\"Heart\"/> and couldn't be next to "
+				"<icon id=\"Butterfly\"/>\nEliminate <icon id=\"Butterfly\"/> from column 4.");
+			Butterfly.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Butterfly.RaiseRows = .3f;	// a little up, clear of the clues below the grid
+			Butterfly.Row = 2;
+			Butterfly.Column = 3;
+			Butterfly.Icon = TEXT("Butterfly");
+			Butterfly.bEliminate = true;
+			Butterfly.IconIndex = 0;
+
+			// The butterfly in column 2 still fits: the unicorn in column 1 would be next to it, not the heart. A circle off
+			// the unicorn's cell to column 1
+			FLessonTutorialFocus UnicornLeft{ INDEX_NONE, 0, 1, 1 };
+			UnicornLeft.After = 2;
+			FLessonTutorialStep& Valid = Steps.AddDefaulted_GetRef();
+			Valid.Focus = { UnicornClue, Heart, UnicornCell, FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 }, UnicornLeft };
+			Valid.Message = NSLOCTEXT("LessonTutorial", "NeighborValid",
+				"This <icon id=\"Butterfly\"/> is still a valid option. If <icon id=\"Unicorn\"/> is in column 1, it would still "
+				"need to be next to either the <icon id=\"Butterfly\"/> or the <icon id=\"Heart\"/> and couldn't be next to the "
+				"<icon id=\"Heart\"/> in column 4.");
+			Valid.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Valid.RaiseRows = .3f;	// a little up, clear of the clues below the grid
+
+			// Its seventh clue: the heart (column 4) next to the snail or the ladybug; no snail in column 3
+			FLessonTutorialFocus HeartClue;
+			HeartClue.LessonClueIndex = 6;
+			FLessonTutorialStep& Ladybug = Steps.AddDefaulted_GetRef();
+			Ladybug.Focus = { HeartClue, FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 }, Heart };
+			Ladybug.Message = NSLOCTEXT("LessonTutorial", "NeighborLadybug",
+				"<icon id=\"Heart\"/> is next to <icon id=\"Snail\"/> or <icon id=\"Ladybug\"/>\nThere is no <icon id=\"Snail\"/> "
+				"next to the <icon id=\"Heart\"/> so this must be <icon id=\"Ladybug\"/>\nSet the <icon id=\"Ladybug\"/> in this cell.");
+			Ladybug.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Ladybug.RaiseRows = .3f;	// a little up, clear of the clues below the grid
+			Ladybug.Row = 2;
+			Ladybug.Column = 2;
+			Ladybug.Icon = TEXT("Ladybug");
+			Ladybug.IconIndex = 2;
+
+			// The first clue again: no heart nor butterfly can be next to column 2, so no unicorn there. The unicorn's cell,
+			// then off it to rows 1 and 3, columns 1 and 3
+			FLessonTutorialStep& Unicorn = Steps.AddDefaulted_GetRef();
+			Unicorn.Focus = { UnicornClue, FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 } };
+			for (const int32 Row : { 0, 2 })
+			{
+				for (const int32 Column : { 0, 2 })
+				{
+					FLessonTutorialFocus Beside{ INDEX_NONE, Column, Row, Row };
+					Beside.After = 1;
+					Unicorn.Focus.Add(Beside);
+				}
+			}
+			Unicorn.Message = NSLOCTEXT("LessonTutorial", "NeighborUnicorn",
+				"There is no <icon id=\"Heart\"/> and no <icon id=\"Butterfly\"/> possibly next to column 2. "
+				"<icon id=\"Unicorn\"/> can't be here, eliminate it now.");
+			Unicorn.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Unicorn.Row = 1;
+			Unicorn.Column = 1;
+			Unicorn.Icon = TEXT("Unicorn");
+			Unicorn.bEliminate = true;
+			Unicorn.IconIndex = 1;
+
+			// The same for column 4: its only neighbor is column 3 (no heart, the heart being in column 4; no butterfly, the
+			// ladybug there). The unicorn's cell, then off it to rows 1 and 3, column 3
+			FLessonTutorialStep& UnicornLast = Steps.AddDefaulted_GetRef();
+			UnicornLast.Focus = { UnicornClue, FLessonTutorialFocus{ INDEX_NONE, 3, 1, 1 } };
+			for (const int32 Row : { 0, 2 })
+			{
+				FLessonTutorialFocus Beside{ INDEX_NONE, 2, Row, Row };
+				Beside.After = 1;
+				UnicornLast.Focus.Add(Beside);
+			}
+			UnicornLast.Message = NSLOCTEXT("LessonTutorial", "NeighborUnicornLast",
+				"There is no <icon id=\"Heart\"/> and no <icon id=\"Butterfly\"/> possibly next to column 4. "
+				"<icon id=\"Unicorn\"/> can't be here, eliminate it now.");
+			UnicornLast.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			UnicornLast.Row = 1;
+			UnicornLast.Column = 3;
+			UnicornLast.Icon = TEXT("Unicorn");
+			UnicornLast.bEliminate = true;
+			UnicornLast.IconIndex = 1;
+
+			// Column 3: next to both the heart (column 4) and the butterfly (column 2, its only cell left)
+			FLessonTutorialStep& UnicornBoth = Steps.AddDefaulted_GetRef();
+			UnicornBoth.Focus = { UnicornClue, UnicornCell, Heart, FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 } };
+			UnicornBoth.Message = NSLOCTEXT("LessonTutorial", "NeighborUnicornBoth",
+				"<icon id=\"Unicorn\"/> can't be here because it would be next to both <icon id=\"Heart\"/> and "
+				"<icon id=\"Butterfly\"/>\nEliminate <icon id=\"Unicorn\"/> from this cell.");
+			UnicornBoth.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			UnicornBoth.Row = 1;
+			UnicornBoth.Column = 2;
+			UnicornBoth.Icon = TEXT("Unicorn");
+			UnicornBoth.bEliminate = true;
+			UnicornBoth.IconIndex = 1;
+
+			// Its second clue: the heart (column 4) next to the crescent or the bee; the bee (column 4, the ladybug in
+			// column 3) isn't, so the crescent is, in column 3
+			FLessonTutorialFocus CrescentClue;
+			CrescentClue.LessonClueIndex = 1;
+			FLessonTutorialStep& Crescent = Steps.AddDefaulted_GetRef();
+			Crescent.Focus = { CrescentClue, FLessonTutorialFocus{ INDEX_NONE, 2, 0, 0 }, Heart, FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 } };
+			Crescent.Message = NSLOCTEXT("LessonTutorial", "NeighborCrescent",
+				"<icon id=\"Bee\"/> isn't next to the <icon id=\"Heart\"/> so the <icon id=\"Crescent\"/> must be."
+				"\nSet the <icon id=\"Crescent\"/> in this cell.");
+			Crescent.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+			Crescent.Row = 0;
+			Crescent.Column = 2;
+			Crescent.Icon = TEXT("Crescent");
+			Crescent.IconIndex = 3;
+
+			// The generated next two, written out for their circles (Tools/puzzle.sh -tutorial -premoves=... lists them)
+			const auto ClueStep = [&Steps](int32 ClueIndex, int32 Row, int32 Column, const TCHAR* Icon, int32 IconIndex, bool bEliminate,
+				const FText& Message)
+			{
+				FLessonTutorialFocus ClueFocus;
+				ClueFocus.LessonClueIndex = ClueIndex;
+				FLessonTutorialStep& Step = Steps.AddDefaulted_GetRef();
+				Step.Focus = { ClueFocus, FLessonTutorialFocus{ INDEX_NONE, Column, Row, Row } };
+				Step.Message = Message;
+				Step.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+				Step.Row = Row;
+				Step.Column = Column;
+				Step.Icon = Icon;
+				Step.bEliminate = bEliminate;
+				Step.IconIndex = IconIndex;
+			};
+			// Its fourth clue: the star next to the dragon or the butterfly
+			ClueStep(3, 1, 1, TEXT("Dragon"), 0, true, NSLOCTEXT("LessonTutorial", "NeighborDragon",
+				"<icon id=\"Butterfly\"/> is in this column, so <icon id=\"Dragon\"/> can't be here"
+				"\nEliminate the <icon id=\"Dragon\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 2, 2 });	// and the butterfly
+			// Its sixth: the apple next to the heart or the star
+			ClueStep(5, 3, 3, TEXT("Apple"), 0, true, NSLOCTEXT("LessonTutorial", "NeighborApple",
+				"Neither <icon id=\"Heart\"/> nor <icon id=\"Star\"/> can be next to this column, so <icon id=\"Apple\"/> can't be here"
+				"\nEliminate the <icon id=\"Apple\"/> from this cell."));
+			// Its eighth: the phoenix next to the unicorn (column 1) or the star: the star out of the unicorn's column (it
+			// then has only column 2). The popup up over row 2's lower part, clear of the clue
+			ClueStep(7, 0, 0, TEXT("Star"), 2, true, NSLOCTEXT("LessonTutorial", "NeighborStar",
+				"<icon id=\"Unicorn\"/> is in column 1, so <icon id=\"Star\"/> can't be here"
+				"\nEliminate the <icon id=\"Star\"/> from this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 0, 1, 1 });	// and the unicorn
+			Steps.Last().Place = ETutorialPopupPlace::BelowRow2;
+			Steps.Last().RaiseRows = .4f;
+
+			// The fourth clue again: the star (column 2) next to the dragon or the butterfly (not next to it)
+			ClueStep(3, 1, 2, TEXT("Dragon"), 0, false, NSLOCTEXT("LessonTutorial", "NeighborDragonSet",
+				"<icon id=\"Star\"/> is in column 2, and this is the only <icon id=\"Dragon\"/> or <icon id=\"Butterfly\"/> that "
+				"can be next to it, so <icon id=\"Dragon\"/> goes here\nSet the <icon id=\"Dragon\"/> in this cell."));
+			Steps.Last().Focus.Add(FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 });	// and the star
+			// Its third: the ladybug (column 3) next to the griffin or the orange; the griffin (columns 2 or 4) is next to it
+			for (const int32 Column : { 1, 3 })
+			{
+				ClueStep(2, 3, Column, TEXT("Orange"), 1, true, NSLOCTEXT("LessonTutorial", "NeighborOrange",
+					"<icon id=\"Griffin\"/> can only be next to <icon id=\"Ladybug\"/> so <icon id=\"Orange\"/> can't be next to "
+					"<icon id=\"Ladybug\"/>\nEliminate the <icon id=\"Orange\"/> from this cell."));
+				Steps.Last().Focus.Append({ FLessonTutorialFocus{ INDEX_NONE, 2, 2, 2 }, FLessonTutorialFocus{ INDEX_NONE, 1, 1, 1 },
+					FLessonTutorialFocus{ INDEX_NONE, 3, 1, 1 } });	// the ladybug, and the griffin's two cells
+			}
+			// The generated next one, written out (step 17 follows it): its fifth clue, the peach next to the phoenix or the
+			// triangle
+			ClueStep(4, 3, 3, TEXT("Peach"), 3, true, NSLOCTEXT("LessonTutorial", "NeighborPeach",
+				"Neither <icon id=\"Phoenix\"/> nor <icon id=\"Triangle\"/> can be next to this column, so <icon id=\"Peach\"/> "
+				"can't be here\nEliminate the <icon id=\"Peach\"/> from this cell."));
+			// Its sixth: the apple next to the heart (column 4) or the star (column 2), neither next to column 2
+			ClueStep(5, 3, 1, TEXT("Apple"), 0, true, NSLOCTEXT("LessonTutorial", "NeighborAppleSecond",
+				"Neither <icon id=\"Heart\"/> nor <icon id=\"Star\"/> can be next to this column, so <icon id=\"Apple\"/> can't be here"
+				"\nEliminate the <icon id=\"Apple\"/> from this cell."));
+			// The same clue: in column 3 the apple would be next to both
+			ClueStep(5, 3, 2, TEXT("Apple"), 0, true, NSLOCTEXT("LessonTutorial", "NeighborAppleBoth",
+				"<icon id=\"Apple\"/> would be next to both <icon id=\"Star\"/> and <icon id=\"Heart\"/> if it were here. It can't "
+				"be next to both.\nEliminate the <icon id=\"Apple\"/> from this cell."));
+			Steps.Last().Focus.Append({ FLessonTutorialFocus{ INDEX_NONE, 1, 0, 0 }, Heart });	// the star and the heart
+			// The generated last one, written out for its popup's place (up over row 2's lower part, clear of the clue): its
+			// eighth clue, the phoenix next to the unicorn or the star. That solves it (the generated ending follows)
+			ClueStep(7, 1, 1, TEXT("Phoenix"), 2, false, NSLOCTEXT("LessonTutorial", "NeighborPhoenix",
+				"<icon id=\"Phoenix\"/> is next to <icon id=\"Unicorn\"/> or <icon id=\"Star\"/>, so it's in column 2 or 3. "
+				"There's no <icon id=\"Phoenix\"/> in column 3, so it goes here\nSet the <icon id=\"Phoenix\"/> in this cell."));
+			Steps.Last().Place = ETutorialPopupPlace::BelowRow2;
+			Steps.Last().RaiseRows = .4f;
+		}
+		return Steps;
+	}
+}
+
+void UGamePanelWidget::SetTutorialPopupIcons(UTutorialPopup* Popup)
+{
+	for (const auto& Icon : TutorialMessageIcons::All)
+	{
+		Popup->SetIcon(Icon[0], LoadObject<UTexture2D>(nullptr, Icon[1]));
+	}
+}
+
+UPuzzle* UGamePanelWidget::GetTutorialPuzzle() const
+{
+	// The puzzle screen's puzzle (WBP_Happiness.ThePuzzle)
+	const UUserWidget* Screen = GetParent() ? GetParent()->GetTypedOuter<UUserWidget>() : nullptr;
+	const FObjectPropertyBase* Property = Screen ? FindFProperty<FObjectPropertyBase>(Screen->GetClass(), TEXT("ThePuzzle")) : nullptr;
+	return Property ? Cast<UPuzzle>(Property->GetObjectPropertyValue_InContainer(Screen)) : nullptr;
+}
+
+UWidget* UGamePanelWidget::FindClueWidget(const UClue* Clue) const
+{
+	// The clue panels' clue widgets (WBP_ClueBase) hold their clue in their Clue variable; its icon box, as GetShownClues
+	const UUserWidget* Screen = GetParent() ? GetParent()->GetTypedOuter<UUserWidget>() : nullptr;
+	UWidget* Found = nullptr;
+	for (const FName PanelName : { FName(TEXT("VerticalCluePanel")), FName(TEXT("HorizontalCluePanel")) })
+	{
+		const UUserWidget* Panel = Screen && Clue ? Cast<UUserWidget>(Screen->GetWidgetFromName(PanelName)) : nullptr;
+		if (!Panel || !Panel->WidgetTree || Found)
+		{
+			continue;
+		}
+		Panel->WidgetTree->ForEachWidget([Clue, &Found](UWidget* Widget)
+		{
+			UClueWidget* ClueWidget = Cast<UClueWidget>(Widget);
+			const FObjectPropertyBase* Property = ClueWidget && !Found
+				? FindFProperty<FObjectPropertyBase>(ClueWidget->GetClass(), TEXT("Clue")) : nullptr;
+			if (Property && ClueWidget->IsVisible() && Property->GetObjectPropertyValue_InContainer(ClueWidget) == Clue)
+			{
+				UWidget* Icons = ClueWidget->GetWidgetFromName(TEXT("HorizontalBox"));
+				Icons = Icons ? Icons : ClueWidget->GetWidgetFromName(TEXT("VerticalBox"));
+				Found = Icons ? Icons : ClueWidget;
+			}
+		});
+	}
+	return Found;
+}
+
+bool UGamePanelWidget::MakeLessonTutorialStep(ECampaignLesson Lesson, int32 Index, FLessonTutorialStep& Out)
+{
+	// Hand-written steps
+	// (Hand-written steps with no final step among them go on with the generated ones)
+	const TArray<FLessonTutorialStep> Steps = GetLessonTutorialSteps(Lesson);
+	if (Steps.IsValidIndex(Index))
+	{
+		Out = Steps[Index];
+		// A circle on a clue of the lesson: the puzzle's clues of the lesson, in its order
+		TArray<UClue*> LessonClues;
+		if (UPuzzle* Puzzle = GetTutorialPuzzle())
+		{
+			for (UClue* Clue : Puzzle->m_Clues)
+			{
+				if (Clue && Clue->GetCampaignLesson() == Lesson)
+				{
+					LessonClues.Add(Clue);
+				}
+			}
+		}
+		for (FLessonTutorialFocus& Focus : Out.Focus)
+		{
+			if (LessonClues.IsValidIndex(Focus.LessonClueIndex))
+			{
+				Focus.Clue = LessonClues[Focus.LessonClueIndex];
+			}
+		}
+		return true;
+	}
+	if (Steps.Num() > 0 && (Index < Steps.Num() || Steps.Last().bFinal))
+	{
+		return false;
+	}
+
+	// Or from the hints, on the board as it is: the lesson's clue first, then a step for each hint (the clue and the
+	// cell, the hint's explanation, set or eliminate the icon), until the puzzle is solved; then the solved grid
+	UPuzzle* Puzzle = GetTutorialPuzzle();
+	if (!Puzzle)
+	{
+		return false;
+	}
+	Out = FLessonTutorialStep();
+	const FString Name = UCampaignTree::GetLessonDisplayName(Lesson).ToString();
+	if (Puzzle->IsSolved())
+	{
+		Out.Focus = { FLessonTutorialFocus{} };
+		Out.Message = FText::Format(NSLOCTEXT("LessonTutorial", "AutoSolved", "You now understand the basics of how to use the '{0}' clue."),
+			FText::FromString(Name));
+		Out.Place = ETutorialPopupPlace::Bottom;
+		Out.bFinal = true;
+		return true;
+	}
+	if (Index == 0)
+	{
+		// The clue the first step uses, if it's the lesson's; else the puzzle's first clue of the lesson's
+		const UHint* FirstHint = MakeTutorialHint(Lesson);
+		UClue* First = FirstHint ? FirstHint->TheClue : nullptr;
+		if (!First || First->GetCampaignLesson() != Lesson)
+		{
+			UClue* const* OfLesson = Puzzle->m_Clues.FindByPredicate([Lesson](const UClue* Clue)
+			{
+				return Clue && Clue->GetCampaignLesson() == Lesson;
+			});
+			First = OfLesson ? *OfLesson : First;
+		}
+		FLessonTutorialFocus ClueFocus;
+		ClueFocus.Clue = First;
+		Out.Focus = { ClueFocus };
+		Out.Message = MakeLessonClueIntro(Lesson);
+		Out.Place = ETutorialPopupPlace::ClueCloseUp;
+		return true;
+	}
+	UHint* Hint = MakeTutorialHint(Lesson);
+	const TCHAR* IconName = Hint ? GetTutorialIconName(Hint->Row, Hint->Icon) : nullptr;
+	if (!Hint || !IconName)
+	{
+		return false;
+	}
+	if (Hint->TheClue && FindClueWidget(Hint->TheClue))
+	{
+		FLessonTutorialFocus ClueFocus;
+		ClueFocus.Clue = Hint->TheClue;
+		Out.Focus.Add(ClueFocus);
+	}
+	// Not Same Column: a vertical clue of two icons circles both of its rows in the column (one circle when they're next to
+	// each other), not just the cell
+	const UClue* HintClue = Hint->TheClue;
+	if (Lesson == ECampaignLesson::TwoNot && HintClue && HintClue->m_Type == eClueType::Vertical
+		&& (HintClue->m_VerticalType == eVerticalType::Two || HintClue->m_VerticalType == eVerticalType::TwoNot)
+		&& (HintClue->m_iRow == Hint->Row || HintClue->m_iRow2 == Hint->Row))
+	{
+		const int32 Top = FMath::Min(HintClue->m_iRow, HintClue->m_iRow2);
+		const int32 Bottom = FMath::Max(HintClue->m_iRow, HintClue->m_iRow2);
+		if (Bottom - Top <= 1)
+		{
+			Out.Focus.Add(FLessonTutorialFocus{ INDEX_NONE, Hint->Col, Top, Bottom });
+		}
+		else
+		{
+			Out.Focus.Add(FLessonTutorialFocus{ INDEX_NONE, Hint->Col, Top, Top });
+			Out.Focus.Add(FLessonTutorialFocus{ INDEX_NONE, Hint->Col, Bottom, Bottom });
+		}
+	}
+	else
+	{
+		Out.Focus.Add(FLessonTutorialFocus{ INDEX_NONE, Hint->Col, Hint->Row, Hint->Row });
+	}
+	Out.Row = Hint->Row;
+	Out.Column = Hint->Col;
+	Out.Icon = IconName;
+	Out.bEliminate = !Hint->bSetFinalIcon;
+	Out.IconIndex = Hint->Icon;
+	const FString Explanation = ClueHelpToRichText(Hint->GetExplanation());
+	const FText Action = Out.bEliminate
+		? FText::Format(NSLOCTEXT("LessonTutorial", "AutoEliminate", "Eliminate the <icon id=\"{0}\"/> from this cell."), FText::FromString(IconName))
+		: FText::Format(NSLOCTEXT("LessonTutorial", "AutoSet", "Set the <icon id=\"{0}\"/> in this cell."), FText::FromString(IconName));
+	Out.Message = FText::FromString(Explanation + TEXT("\n") + Action.ToString());
+	Out.Place = ETutorialPopupPlace::BelowGridRightOfClues;
+	return true;
+}
+
+UHint* UGamePanelWidget::MakeTutorialHint(ECampaignLesson Lesson)
+{
+	// One deduction straight from a clue and the board (UHint::Init without bPreferPlacement, as the rating solve's
+	// steps): mostly an elimination ("[Ladybug] can't be in column 1, so [Phoenix] can't be here"), not the Hint button's
+	// placement worked out across several columns. The lesson's clues first, in the puzzle's order, then the others on
+	// screen
+	UPuzzle* Puzzle = GetTutorialPuzzle();
+	if (!Puzzle)
+	{
+		return nullptr;
+	}
+	for (const bool bLessonClues : { true, false })
+	{
+		for (UClue* Clue : Puzzle->m_Clues)
+		{
+			if (!Clue || (Clue->GetCampaignLesson() == Lesson) != bLessonClues || !FindClueWidget(Clue))
+			{
+				continue;
+			}
+			// Its outer is the puzzle: GetExplanation reads the board from it
+			UHint* Hint = NewObject<UHint>(Puzzle);
+			if (Hint->Init(*Puzzle, *Clue, false))
+			{
+				return Hint;
+			}
+		}
+	}
+	return nullptr;
+}
+
+void UGamePanelWidget::UpdateLessonTutorial(UGridPanel* Grid)
+{
+	UUserWidget* Screen = GetParent() ? GetParent()->GetTypedOuter<UUserWidget>() : nullptr;
+	UCanvasPanel* ScreenCanvas = Screen ? Cast<UCanvasPanel>(Screen->GetRootWidget()) : nullptr;
+	const TOptional<ECampaignLesson> Lesson = UCampaignSubsystem::GetPlayingLessonTutorial(this);
+	const int32 Start = Lesson.IsSet() ? UCampaignSubsystem::GetTutorialStarts(this) : -1;
+	if (Start != LessonFocusStart)
+	{
+		// Not a lesson tutorial, or a new start of one: the last walkthrough goes
+		EndLessonTutorial();
+		LessonFocusStart = Start;
+		LessonStep = INDEX_NONE;
+	}
+	if (!Lesson.IsSet() || !Grid || !ScreenCanvas)
+	{
+		return;
+	}
+	// Over the whole puzzle screen, once the grid is laid out (only at the start: the walkthrough is over once its focus
+	// goes)
+	if (!LessonFocus.IsValid())
+	{
+		if (LessonStep != INDEX_NONE || ScreenCanvas->GetCachedGeometry().GetLocalSize().IsNearlyZero()
+			|| Grid->GetCachedGeometry().GetLocalSize().IsNearlyZero() || !GetTutorialPuzzle())
+		{
+			return;
+		}
+		UFocusOverlay* Overlay = Screen->WidgetTree->ConstructWidget<UFocusOverlay>(UFocusOverlay::StaticClass());
+		UCanvasPanelSlot* OverlaySlot = ScreenCanvas->AddChildToCanvas(Overlay);
+		OverlaySlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		OverlaySlot->SetOffsets(FMargin(0.f));
+		OverlaySlot->SetZOrder(TutorialFocusZOrder);
+		LessonFocus = Overlay;
+		TutorialGrid = Grid;
+		StartLessonTutorialStep(0);
+		if (!LessonFocus.IsValid())
+		{
+			return;
+		}
+	}
+
+	const FLessonTutorialStep& Step = LessonCurrentStep;
+	LessonStepTime += FSlateApplication::Get().GetDeltaTime();
+	// The circles that come in after another (FLessonTutorialFocus::After), off it once it has arrived; the popup waits
+	// for them (from now)
+	if (bLessonLaterFocusPending && LessonWindowStep == 0 && LessonStepTime >= TutorialFocusSeconds)
+	{
+		bLessonLaterFocusPending = false;
+		LessonStepTime = 0.f;
+		for (const FLessonTutorialFocus& Focus : Step.Focus)
+		{
+			if (Step.Focus.IsValidIndex(Focus.After))
+			{
+				const FLessonTutorialFocus& From = Step.Focus[Focus.After];
+				LessonFocus->AddFocusMove(GetLessonFocusWidgets(From), GetLessonFocusWidgets(Focus), 0.f, TutorialFocusSeconds, 0.f,
+					Focus.IsClue(), From.IsClue());
+			}
+		}
+	}
+	if (Step.Row != INDEX_NONE)
+	{
+		UUserWidget* Dialog = GetCellDialog();
+		const bool bDialogOpen = Dialog && Dialog->IsVisible();
+		const UTexture* IconTexture = LoadObject<UTexture2D>(nullptr, TutorialMessageIcons::Find(Step.Icon));
+		const FObjectPropertyBase* Selected = Dialog ? FindFProperty<FObjectPropertyBase>(Dialog->GetClass(), TEXT("SelectedIcon")) : nullptr;
+		// Placed (mouse: clicked in; touch: committed in the cell window, now closed), or the icon eliminated: the next step
+		if (!bDialogOpen && (Step.bEliminate ? IsTutorialIconRuledOut(Step.Row, Step.Column, Step.IconIndex)
+			: IsTutorialCellPlaced(Step.Row, Step.Column)))
+		{
+			StartLessonTutorialStep(LessonStep + 1);
+			return;
+		}
+		// Touch: the cell window open on the cell (it shows the icon), then its icon selected, then Confirm pressed (it
+		// places the icon and clears SelectedIcon) or Eliminate (it hides the icon, and its button says Restore, the
+		// window's EliminatedButtonText): the window's icon, Confirm (Eliminate) and Commit, each alone taking input
+		if (LessonWindowStep == 0 && IsTutorialTouch())
+		{
+			if (UWidget* Icon = FindCellDialogIcon(IconTexture))
+			{
+				StartLessonWindowStep(1, Icon);
+			}
+		}
+		else if (LessonWindowStep == 1)
+		{
+			UWidget* Icon = FindCellDialogIcon(IconTexture);
+			if (Selected && Icon && Selected->GetObjectPropertyValue_InContainer(Dialog) == Icon)
+			{
+				StartLessonWindowStep(2, Icon);
+			}
+		}
+		else if (LessonWindowStep == 2 && bDialogOpen)
+		{
+			const FStrProperty* ButtonText = FindFProperty<FStrProperty>(Dialog->GetClass(), TEXT("EliminatedButtonText"));
+			if (Step.bEliminate ? ButtonText && ButtonText->GetPropertyValue_InContainer(Dialog) == TEXT("Restore")
+				: Selected && !Selected->GetObjectPropertyValue_InContainer(Dialog))
+			{
+				StartLessonWindowStep(3, nullptr);
+			}
+		}
+	}
+	// Once the circles have got where the step takes them: its popup
+	if (!LessonPopup.IsValid() && LessonStepTime >= TutorialFocusSeconds && (!bLessonLaterFocusPending || LessonWindowStep != 0))
+	{
+		FText Message = Step.Message;
+		if (LessonWindowStep == 1)
+		{
+			Message = FText::Format(NSLOCTEXT("LessonTutorial", "SelectDialog", "Tap on the <icon id=\"{0}\"/> icon to select it."),
+				FText::FromString(Step.Icon));
+		}
+		else if (LessonWindowStep == 2)
+		{
+			Message = Step.bEliminate
+				? FText::Format(NSLOCTEXT("LessonTutorial", "EliminateDialog",
+					"Tap the Eliminate button to remove the <icon id=\"{0}\"/> from this cell."), FText::FromString(Step.Icon))
+				: FText::Format(NSLOCTEXT("LessonTutorial", "ConfirmDialog",
+					"Tap the Confirm button to set the <icon id=\"{0}\"/> in this cell."), FText::FromString(Step.Icon));
+		}
+		else if (LessonWindowStep == 3)
+		{
+			Message = NSLOCTEXT("Tutorial", "CommitDialog", "Tap the Commit button to apply this change to the puzzle.");
+		}
+		UTutorialPopup* Popup = Screen->WidgetTree->ConstructWidget<UTutorialPopup>(UTutorialPopup::StaticClass());
+		// A step with a cell moves on by what the player does, not Next
+		Popup->bShowNext = Step.Row == INDEX_NONE;
+		// The last step: Finish (its Next) and Repeat left of it. Reaching it, the lesson's tutorial is done (opening the
+		// lesson no longer offers it)
+		if (Step.bFinal)
+		{
+			const TOptional<ECampaignLesson> Playing = UCampaignSubsystem::GetPlayingLessonTutorial(this);
+			UCampaignSubsystem* Campaign = UCampaignSubsystem::Get(this);
+			if (Playing.IsSet() && Campaign)
+			{
+				Campaign->SetLessonTutorialDone(Playing.GetValue());
+			}
+			Popup->NextLabel = NSLOCTEXT("LessonTutorial", "Finish", "Finish");
+			Popup->SecondLabel = NSLOCTEXT("LessonTutorial", "Repeat", "Repeat");
+			Popup->OnSecond.AddUniqueDynamic(this, &UGamePanelWidget::HandleLessonTutorialRepeat);
+		}
+		SetTutorialPopupIcons(Popup);
+		Popup->SetMessage(Message);
+		UCanvasPanelSlot* PopupSlot = ScreenCanvas->AddChildToCanvas(Popup);
+		PopupSlot->SetAutoSize(true);
+		// Just above the focus (which goes above the cell window for its steps)
+		const UCanvasPanelSlot* FocusSlot = Cast<UCanvasPanelSlot>(LessonFocus->Slot);
+		PopupSlot->SetZOrder((FocusSlot ? FocusSlot->GetZOrder() : TutorialFocusZOrder) + 1);
+		Popup->OnNext.AddUniqueDynamic(this, &UGamePanelWidget::HandleLessonTutorialNext);
+		LessonPopup = Popup;
+	}
+	// The cell window's steps over its buttons (an elimination's Eliminate step left of Eliminate, which takes input)
+	const ETutorialPopupPlace Place = LessonWindowStep == 0 ? Step.Place
+		: LessonWindowStep == 2 && Step.bEliminate ? ETutorialPopupPlace::CellWindowEliminate : ETutorialPopupPlace::CellWindow;
+	PlaceTutorialPopupAt(LessonPopup.Get(), Grid, ScreenCanvas, Place, LessonWindowStep == 0 ? Step.RaiseRows : 0.f);
+}
+
+void UGamePanelWidget::HandleLessonTutorialNext()
+{
+	const TOptional<ECampaignLesson> Lesson = UCampaignSubsystem::GetPlayingLessonTutorial(this);
+	// The last step's Next is Finish: the puzzle screen closes onto the Lessons screen with the lesson's popup open
+	if (Lesson.IsSet() && LessonFocus.IsValid() && LessonCurrentStep.bFinal)
+	{
+		if (UCanvasPanel* Menu = CloseTutorialScreen())
+		{
+			for (UWidget* Child : Menu->GetAllChildren())
+			{
+				if (UHappinessModeWidget* Mode = Cast<UHappinessModeWidget>(Child))
+				{
+					Mode->ShowLessonsAt(Lesson.GetValue());
+					break;
+				}
+			}
+		}
+		return;
+	}
+	StartLessonTutorialStep(LessonStep + 1);
+}
+
+void UGamePanelWidget::HandleLessonTutorialRepeat()
+{
+	// The puzzle screen closes and the lesson's tutorial plays again from its start, as its popup's Tutorial button does
+	// (as the main tutorial's Restart Tutorial: the mode screen hides and the Lessons tree plays it)
+	const TOptional<ECampaignLesson> Lesson = UCampaignSubsystem::GetPlayingLessonTutorial(this);
+	UCanvasPanel* Menu = Lesson.IsSet() ? CloseTutorialScreen() : nullptr;
+	if (!Menu)
+	{
+		return;
+	}
+	UCampaignTreeWidget* Tree = nullptr;
+	for (UWidget* Child : Menu->GetAllChildren())
+	{
+		if (UHappinessModeWidget* Mode = Cast<UHappinessModeWidget>(Child))
+		{
+			Mode->Hide();
+		}
+		Tree = Tree ? Tree : Cast<UCampaignTreeWidget>(Child);
+	}
+	if (Tree)
+	{
+		Tree->PlayLessonTutorial(Lesson.GetValue());
+	}
+}
+
+void UGamePanelWidget::StartLessonTutorialStep(int32 NewStep)
+{
+	const TOptional<ECampaignLesson> Lesson = UCampaignSubsystem::GetPlayingLessonTutorial(this);
+	const TArray<FLessonTutorialFocus> PreviousFocus = LessonStep != INDEX_NONE ? LessonCurrentStep.Focus : TArray<FLessonTutorialFocus>();
+	LessonStep = NewStep;
+	LessonWindowStep = 0;
+	LessonStepTime = 0.f;
+	if (LessonPopup.IsValid())
+	{
+		LessonPopup->RemoveFromParent();
+	}
+	LessonPopup.Reset();
+	// After the last step the walkthrough is over: the puzzle plays on as usual
+	FLessonTutorialStep Step;
+	if (!Lesson.IsSet() || !LessonFocus.IsValid() || !MakeLessonTutorialStep(Lesson.GetValue(), NewStep, Step))
+	{
+		EndLessonTutorial();
+		return;
+	}
+	LessonCurrentStep = Step;
+	// Back under the screen's dialogs (a cell window step raised it over the window)
+	if (UCanvasPanelSlot* FocusSlot = Cast<UCanvasPanelSlot>(LessonFocus->Slot))
+	{
+		FocusSlot->SetZOrder(TutorialFocusZOrder);
+	}
+	const auto Widgets = [this](const FLessonTutorialFocus& Focus) { return GetLessonFocusWidgets(Focus); };
+	// A circle the last step had stays. A new one moves off the last step's circle of its kind that this step doesn't
+	// keep (cells from cells, a clue from a clue), or else off the last step's first circle (the first step's, off the
+	// grid)
+	// One that comes in after another (After) waits for it (UpdateLessonTutorial)
+	LessonFocus->ClearFocus();
+	bLessonLaterFocusPending = false;
+	for (const FLessonTutorialFocus& Focus : Step.Focus)
+	{
+		const bool bTight = Focus.IsClue();
+		const TArray<UWidget*> To = Widgets(Focus);
+		if (PreviousFocus.Contains(Focus))
+		{
+			LessonFocus->AddFocusMove(To, To, 0.f, 0.f, 0.f, bTight, bTight);
+			continue;
+		}
+		if (Step.Focus.IsValidIndex(Focus.After))
+		{
+			bLessonLaterFocusPending = true;
+			continue;
+		}
+		const FLessonTutorialFocus* FromFocus = PreviousFocus.FindByPredicate([&Step, bTight](const FLessonTutorialFocus& Previous)
+		{
+			return Previous.IsClue() == bTight && !Step.Focus.Contains(Previous);
+		});
+		if (!FromFocus && PreviousFocus.Num() > 0)
+		{
+			FromFocus = &PreviousFocus[0];
+		}
+		const TArray<UWidget*> From = FromFocus ? Widgets(*FromFocus)
+			: TutorialGrid.IsValid() ? TArray<UWidget*>{ TutorialGrid.Get() } : TArray<UWidget*>();
+		const bool bFromTight = FromFocus && FromFocus->IsClue();
+		LessonFocus->AddFocusMove(From, To, 0.f, TutorialFocusSeconds, FromFocus ? 0.f : 8.f, bTight, bFromTight);
+	}
+	// Only the popup's Next takes input; or only the step's cell (and, touch, the cell window it opens)
+	LessonFocus->SetInputWindow({});
+	LessonFocus->SetBlocksInput(true);
+	if (Step.Row != INDEX_NONE)
+	{
+		TArray<UWidget*> Window = GetGridCells(Step.Column, Step.Row, Step.Row);
+		if (UWidget* CellDialog = IsTutorialTouch() ? GetCellDialog() : nullptr)
+		{
+			Window.Add(CellDialog);
+		}
+		// Mouse: only the step's icon in the cell (the cell's other icons take clicks of their own: another could be
+		// eliminated or set instead)
+		int32 IconIndex = Step.IconIndex;
+		for (int32 Icon = 0; IconIndex == INDEX_NONE && Step.Icon && Icon < 4; Icon++)
+		{
+			const TCHAR* Name = GetTutorialIconName(Step.Row, Icon);
+			IconIndex = Name && FCString::Strcmp(Name, Step.Icon) == 0 ? Icon : INDEX_NONE;
+		}
+		UWidget* IconWidget = !IsTutorialTouch() && Window.Num() > 0 ? GetCellIconWidget(Window[0], IconIndex) : nullptr;
+		LessonFocus->SetInputWindow(IconWidget ? TArray<UWidget*>{ IconWidget } : Window);
+		// And only the click the step wants: left sets the icon, right eliminates it (WBP_Happiness CellIconLeftClicked,
+		// CellIconRightClicked); the others would do the wrong thing
+		if (IconWidget)
+		{
+			LessonFocus->SetInputWindowButton(Step.bEliminate ? EKeys::RightMouseButton : EKeys::LeftMouseButton);
+		}
+	}
+}
+
+UWidget* UGamePanelWidget::GetCellIconWidget(UWidget* Cell, int32 Icon)
+{
+	// WBP_Cell's AllIcons: its candidate icons' widgets (WBP_Icon), in icon order
+	const FArrayProperty* Property = Cell ? FindFProperty<FArrayProperty>(Cell->GetClass(), TEXT("AllIcons")) : nullptr;
+	const FObjectPropertyBase* Inner = Property ? CastField<FObjectPropertyBase>(Property->Inner) : nullptr;
+	if (!Inner)
+	{
+		return nullptr;
+	}
+	FScriptArrayHelper Icons(Property, Property->ContainerPtrToValuePtr<void>(Cell));
+	return Icons.IsValidIndex(Icon) ? Cast<UWidget>(Inner->GetObjectPropertyValue(Icons.GetRawPtr(Icon))) : nullptr;
+}
+
+TArray<UWidget*> UGamePanelWidget::GetLessonFocusWidgets(const FLessonTutorialFocus& Focus) const
+{
+	if (Focus.Clue.IsValid())
+	{
+		UWidget* ClueWidget = FindClueWidget(Focus.Clue.Get());
+		return ClueWidget ? TArray<UWidget*>{ ClueWidget } : TArray<UWidget*>();
+	}
+	if (Focus.VerticalClue == INDEX_NONE && Focus.Column == INDEX_NONE)
+	{
+		return TutorialGrid.IsValid() ? TArray<UWidget*>{ TutorialGrid.Get() } : TArray<UWidget*>();
+	}
+	if (Focus.VerticalClue == INDEX_NONE)
+	{
+		TArray<UWidget*> Cells;
+		for (int32 Column = Focus.Column; Column <= FMath::Max(Focus.Column, Focus.LastColumn); Column++)
+		{
+			Cells.Append(GetGridCells(Column, Focus.FirstRow, Focus.LastRow));
+		}
+		return Cells;
+	}
+	const TArray<UWidget*> Clues = GetShownClues(TEXT("VerticalCluePanel"), true);
+	return Clues.IsValidIndex(Focus.VerticalClue) ? TArray<UWidget*>{ Clues[Focus.VerticalClue] } : TArray<UWidget*>();
+}
+
+void UGamePanelWidget::StartLessonWindowStep(int32 WindowStep, UWidget* Icon)
+{
+	UUserWidget* Dialog = GetCellDialog();
+	if (LessonStep == INDEX_NONE || !LessonFocus.IsValid() || !Dialog)
+	{
+		return;
+	}
+	const FLessonTutorialStep& Step = LessonCurrentStep;
+	// One circle, moving on from the last thing in focus: the cell, the window's icon, its Confirm (or Eliminate), its
+	// Commit
+	UWidget* Confirm = Dialog->GetWidgetFromName(Step.bEliminate ? TEXT("SizeBox_Eliminate") : TEXT("SizeBox_Confirm"));
+	UWidget* Commit = Dialog->GetWidgetFromName(TEXT("Button_Done"));
+	UWidget* To = WindowStep == 1 ? Icon : WindowStep == 2 ? Confirm : Commit;
+	if (!To)
+	{
+		return;
+	}
+	const TArray<UWidget*> From = WindowStep == 1 ? GetGridCells(Step.Column, Step.Row, Step.Row)
+		: WindowStep == 2 ? TArray<UWidget*>{ Icon } : TArray<UWidget*>{ Confirm };
+	LessonWindowStep = WindowStep;
+	LessonStepTime = 0.f;
+	if (LessonPopup.IsValid())
+	{
+		LessonPopup->RemoveFromParent();
+	}
+	LessonPopup.Reset();
+	// Above the cell window (it's drawn over the screen's dim otherwise), so what the step is about is in focus
+	const UCanvasPanelSlot* DialogSlot = Cast<UCanvasPanelSlot>(Dialog->Slot);
+	if (UCanvasPanelSlot* FocusSlot = Cast<UCanvasPanelSlot>(LessonFocus->Slot); FocusSlot && DialogSlot)
+	{
+		FocusSlot->SetZOrder(FMath::Max(TutorialFocusZOrder, DialogSlot->GetZOrder() + 1));
+	}
+	LessonFocus->ClearFocus();
+	LessonFocus->AddFocusMove(From, { To }, WindowStep == 1 ? 0.f : 8.f, TutorialFocusSeconds, 8.f, true, true);
+	LessonFocus->SetInputWindow({ To });
+}
+
+void UGamePanelWidget::EndLessonTutorial()
+{
+	if (LessonFocus.IsValid())
+	{
+		LessonFocus->SetInputWindow({});
+		LessonFocus->RemoveFromParent();
+	}
+	if (LessonPopup.IsValid())
+	{
+		LessonPopup->RemoveFromParent();
+	}
+	LessonFocus.Reset();
+	LessonPopup.Reset();
+	LessonWindowStep = 0;
+	LessonStepTime = 0.f;
 }
 
 void UGamePanelWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -1469,6 +3775,7 @@ void UGamePanelWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 		BoardGrid = !BoardGrid && Grid && Grid->GetChildrenCount() > 0 ? Grid : BoardGrid;
 	}
 	UpdateTutorialFocus(BoardGrid);
+	UpdateLessonTutorial(BoardGrid);
 
 	for (UWidget* Child : Border_44->GetAllChildren())
 	{

@@ -1092,6 +1092,21 @@ void UPuzzle::ScrambleClues()
 	BuildClueLists();
 }
 
+void UPuzzle::AddGiven(int Row, int Col)
+{
+	UClue* Given = NewObject<UClue>(this);
+	Given->m_Type = eClueType::Given;
+	Given->m_iRow = Row;
+	Given->m_iCol = Col;
+	Given->m_iRow2 = Given->m_iRow3 = -1;
+	Given->m_iCol2 = Given->m_iCol3 = -1;
+	Given->m_iHorizontal1 = Given->m_iNotCell = -1;
+	m_Clues.Add(Given);
+	BuildClueLists();
+	ApplyAllGiven();
+	m_Rating = -1.f;
+}
+
 void UPuzzle::ApplyAllGiven()
 {
 	for (int i = 0; i < m_GivenClues.Num(); i++)

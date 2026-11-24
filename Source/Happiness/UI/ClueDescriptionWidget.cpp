@@ -8,6 +8,7 @@
 #include "Components/TextBlock.h"
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
+#include "HappinessClassic/CampaignProgress.h"
 #include "UI/MenuTipsWidget.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -81,9 +82,10 @@ void UClueDescriptionWidget::UpdateTip(float InDeltaTime)
 			return;
 		}
 	}
-	if (!UMenuTipsWidget::AreTipsEnabled(*this))
+	// No tips during a tutorial (it has its own popups), or with the Show Tips option off
+	if (!UMenuTipsWidget::AreTipsEnabled(*this) || UCampaignSubsystem::IsPlayingTutorial(this))
 	{
-		// Tips off: nothing on the line, so the frame hides
+		// Nothing on the line, so the frame hides
 		if (Line->GetChildrenCount() > 0)
 		{
 			Line->ClearChildren();
