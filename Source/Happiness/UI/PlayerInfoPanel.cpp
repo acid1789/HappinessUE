@@ -14,6 +14,7 @@
 #include "Engine/Texture2D.h"
 #include "HappinessClassic/CampaignProgress.h"
 #include "HappinessClassic/CampaignTree.h"
+#include "HappinessClassic/IconSets.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "UI/GameRulesWidget.h"
@@ -112,8 +113,10 @@ void UPlayerInfoPanel::BuildLayout()
 	Surface->SetBrushFromTexture(PanelTexture);
 	Place(Surface, FVector2D::ZeroVector, InfoWindowSize)->SetZOrder(0);
 
-	Place(MakeText(LOCTEXT("Title", "Player Info"), 52, InfoInk),
-		FVector2D(565.f, 54.f), FVector2D(370.f, 82.f))->SetZOrder(1);
+	Place(MakeText(LOCTEXT("Title", "Player Info"), 48, InfoInk),
+		FVector2D(565.f, 28.f), FVector2D(370.f, 70.f))->SetZOrder(1);
+	CompletionText = MakeText(FText::GetEmpty(), 24, InfoInk);
+	Place(CompletionText, FVector2D(500.f, 104.f), FVector2D(500.f, 38.f))->SetZOrder(1);
 	Place(MakeText(LOCTEXT("MasteredClues", "Mastered Clues"), 34, InfoInk),
 		FVector2D(285.f, 247.f), FVector2D(440.f, 58.f))->SetZOrder(2);
 
@@ -196,6 +199,22 @@ UButton* UPlayerInfoPanel::MakeCloseButton(UWidgetTree& Tree, FName Name)
 void UPlayerInfoPanel::Refresh()
 {
 	const UCampaignSubsystem* Campaign = UCampaignSubsystem::Get(this);
+	const UIconSetSubsystem* IconSets = UIconSetSubsystem::Get(this);
+	float Completion = IconSets ? .10f * IconSets->GetCompletionFraction() : 0.f;
+	if (Campaign)
+	{
+		Completion += .10f * Campaign->GetCompletionFraction(ECampaignMode::Lessons)
+			+ .50f * Campaign->GetCompletionFraction(ECampaignMode::Campaign)
+			+ .30f * Campaign->GetCompletionFraction(ECampaignMode::Campaign, true);
+	}
+	if (CompletionText)
+	{
+		FNumberFormattingOptions Format;
+		Format.MinimumFractionalDigits = 1;
+		Format.MaximumFractionalDigits = 1;
+		CompletionText->SetText(FText::Format(LOCTEXT("Completion", "Total Completion: {0}"),
+			FText::AsPercent(FMath::Clamp(Completion, 0.f, 1.f), &Format)));
+	}
 	for (int32 Index = 0; Index < Rewards.Num(); Index++)
 	{
 		const bool bUnlocked = Campaign && Campaign->IsMasterColumnCompleted(Index);
@@ -278,6 +297,8 @@ void UPlayerInfoPanel::HandleIconSetsClicked()
 	PlaySound(AcceptSound);
 	if (UIconSetsPanel* IconSets = Cast<UIconSetsPanel>(OpenScreen(IconSetsWidget, UIconSetsPanel::StaticClass())))
 	{
+		IconSets->OnClosed.RemoveAll(this);
+		IconSets->OnClosed.AddUObject(this, &UPlayerInfoPanel::Refresh);
 		IconSets->Show();
 	}
 }

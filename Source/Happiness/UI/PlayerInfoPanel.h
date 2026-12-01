@@ -9,6 +9,7 @@ class UCanvasPanel;
 class UFont;
 class UImage;
 class UTexture2D;
+class UTextBlock;
 class USoundBase;
 class UWidgetTree;
 
@@ -81,6 +82,7 @@ private:
 	UPROPERTY() TObjectPtr<USoundBase> CancelSound;
 
 	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> Root;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CompletionText;
 	UPROPERTY(Transient) TArray<TObjectPtr<UImage>> Rewards;
 	UPROPERTY(Transient) TObjectPtr<UButton> OptionsButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> RulesButton;

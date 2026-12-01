@@ -544,6 +544,9 @@ public:
 	/** The running game's campaign, for code without a world context (the save game); null outside a game */
 	static UCampaignSubsystem* GetInstance() { return Instance.Get(); }
 
+	/** Fraction earned across all lessons in this mode, including its final; independent of the active mode. */
+	float GetCompletionFraction(ECampaignMode Mode, bool bMaster = false) const;
+
 	const FCampaignSaveData& GetSaveData() const { return Data; }
 
 private:

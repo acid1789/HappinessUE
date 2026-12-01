@@ -284,6 +284,34 @@ int32 UCampaignSubsystem::GetNumStages()
 	return GetNumStagesFor(GetMode());
 }
 
+float UCampaignSubsystem::GetCompletionFraction(ECampaignMode Mode, bool bMaster) const
+{
+	const TArray<FStage>& Stages = bMaster ? GetMasterStages(Mode) : GetStages(Mode);
+	if (Stages.IsEmpty())
+	{
+		return 0.f;
+	}
+	const int32 Required = Stages.Last().Required;
+	const int32 Maximum = Required + (bMaster ? 4 : Mode == ECampaignMode::Lessons ? 3 : 1);
+	const auto& ProgressByLesson = Mode == ECampaignMode::Lessons ? Data.Lessons : Data.CampaignLessons;
+	int32 Earned = 0;
+	int32 Possible = 0;
+	for (const TArray<ECampaignLesson>& Column : UCampaignTree::GetColumns())
+	{
+		for (ECampaignLesson Lesson : Column)
+		{
+			Possible += Maximum;
+			if (const FLessonProgress* Progress = ProgressByLesson.Find(Lesson))
+			{
+				Earned += bMaster
+					? (Progress->bFinalCompleted ? FMath::Clamp(Progress->MasterPoints, 0, Maximum) : 0)
+					: (Progress->bFinalCompleted ? Maximum : FMath::Clamp(Progress->Points, 0, Required));
+			}
+		}
+	}
+	return Possible > 0 ? static_cast<float>(Earned) / Possible : 0.f;
+}
+
 int32 UCampaignSubsystem::GetMaxPoints()
 {
 	return GetStages(GetMode()).Last().Required;

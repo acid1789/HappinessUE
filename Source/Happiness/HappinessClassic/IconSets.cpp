@@ -165,6 +165,35 @@ bool UIconSetSubsystem::IsUnlocked(const FIconSetUnlock& Unlock) const
 	return false;
 }
 
+float UIconSetSubsystem::GetCompletionFraction() const
+{
+	TSet<const UObject*> AllSets;
+	TSet<const UObject*> UnlockedSets;
+	for (UObject* Set : GetSets(DefaultCollection))
+	{
+		if (Set)
+		{
+			AllSets.Add(Set);
+			UnlockedSets.Add(Set);
+		}
+	}
+	if (const UIconSetUnlocks* AllUnlocks = GetUnlocks())
+	{
+		for (const FIconSetUnlock& Unlock : AllUnlocks->IconSets)
+		{
+			if (Unlock.IconSet && Unlock.Unlock != EIconSetUnlock::ComingSoon)
+			{
+				AllSets.Add(Unlock.IconSet.Get());
+				if (IsUnlocked(Unlock))
+				{
+					UnlockedSets.Add(Unlock.IconSet.Get());
+				}
+			}
+		}
+	}
+	return AllSets.Num() > 0 ? static_cast<float>(UnlockedSets.Num()) / AllSets.Num() : 0.f;
+}
+
 TArray<FIconSetEntry> UIconSetSubsystem::GetEntries() const
 {
 	TArray<FIconSetEntry> Entries;
