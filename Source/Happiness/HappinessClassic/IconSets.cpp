@@ -82,6 +82,12 @@ bool UIconSetSubsystem::IsIconSetEnabled(const UObject* WorldContextObject, cons
 	return IconSets->IsSetOn(GetSetId(IconSet));
 }
 
+FText UIconSetSubsystem::GetIconSetName(const UObject* WorldContextObject, const UObject* IconSet)
+{
+	const UIconSetSubsystem* IconSets = Get(WorldContextObject);
+	return IconSets && IconSet ? IconSets->GetSetName(IconSet) : FText::GetEmpty();
+}
+
 bool UIconSetSubsystem::StartsOff(FName Id) const
 {
 	const UIconSetUnlocks* AllUnlocks = GetUnlocks();

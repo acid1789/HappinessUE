@@ -45,6 +45,26 @@ bool UHintSparkleIconWidget::IsShowingHint() const
 	return HintProperty && HintProperty->GetPropertyValue_InContainer(this);
 }
 
+FText UHintSparkleIconWidget::GetIconName() const
+{
+	// TheIcon's texture: its brush's, or its material's Icon parameter
+	const UImage* Image = Cast<UImage>(GetWidgetFromName(TEXT("TheIcon")));
+	UObject* Resource = Image ? Image->GetBrush().GetResourceObject() : nullptr;
+	const UTexture* Texture = Cast<UTexture>(Resource);
+	if (const UMaterialInterface* Material = Cast<UMaterialInterface>(Resource))
+	{
+		UTexture* Parameter = nullptr;
+		Texture = Material->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("Icon")), Parameter) ? Parameter : nullptr;
+	}
+	if (!Texture)
+	{
+		return FText::GetEmpty();
+	}
+	FString Name = Texture->GetName();
+	Name.RemoveFromStart(TEXT("T_"));
+	return FText::FromString(FName::NameToDisplayString(Name, false));
+}
+
 void UHintSparkleIconWidget::HideOldOutline()
 {
 	// The Blueprint still owns the original outline for hint cleanup, but it must not paint.

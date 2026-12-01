@@ -130,6 +130,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Icon Sets", meta = (WorldContext = "WorldContextObject"))
 	static bool IsIconSetEnabled(const UObject* WorldContextObject, const UObject* IconSet);
 
+	/** An icon set's (DA_IconSet's) name, as the icon sets screen shows it (the cell dialog's heading) */
+	UFUNCTION(BlueprintPure, Category = "Icon Sets", meta = (WorldContext = "WorldContextObject"))
+	static FText GetIconSetName(const UObject* WorldContextObject, const UObject* IconSet);
+
 	bool IsUnlocked(const FIconSetUnlock& Unlock) const;
 
 	/** The sets the icon sets screen shows: the default ones, then each unlockable one that is unlocked or not hidden */

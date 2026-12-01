@@ -234,6 +234,7 @@ Tools/puzzle.sh -lesson=all -stage=0 -seeds=0-9            # lesson puzzles for 
 Tools/puzzle.sh -lesson=all -campaignmode -stage=6 -seeds=0-4      # campaign puzzles
 Tools/puzzle.sh -lesson=Chain -size=4 -diff=0 -seed=193 -tutorial  # a lesson tutorial's generated steps (C<n>: the clue)
 Tools/puzzle.sh ... -tutorial -premoves=e:2:3:0/s:2:2:2      # the steps after these moves (eliminate/set:row:col:icon, from 0; '/' between)
+Tools/hint_audit.sh [-auditseeds=N]                           # hint audit page: Saved/HintAudit/index.html (every kind of hint per clue type, with example boards)
 Tools/puzzle.sh -seeds=1-50 -size=6 -only=NextTo,Span | -exclude=Chain   # free play clue selection
 ```
 
@@ -408,6 +409,7 @@ The bundle is `Saved/PlayRelease/Android_ASTC/Happiness-Android-Shipping.aab`; c
   engine's targets and stops with "multiple Game targets ... no DefaultGameTarget".
 - Unset `NoDefaultCurrentDirectoryInExePath` (as for `Tools/ios_package.sh`): with it set, the last Gradle step
   fails with `'gradlew.bat' is not recognized` after the bundle is already signed.
+- Extra manifest elements (`<uses-feature>`, ...) go in `Build/Android/ManifestRequirementsAdditions.txt`, one per line. `ExtraManifestNodeTags` in the ini adds attributes to the `<manifest>` tag: elements there fail the package step ("AndroidManifest.xml is invalid ... Name cannot begin with the '<' character").
 - The Android compile groups files into different unity units than the editor build, so a file-local name clash
   can show up only here (see the unity build note in AGENTS.md).
 - **Rebuild the editor (`Tools/puzzle.sh --build`) after every pull, before a release build.** The cook runs in the

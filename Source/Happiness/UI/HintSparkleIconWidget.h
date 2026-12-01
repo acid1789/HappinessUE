@@ -37,6 +37,10 @@ public:
 	/** WBP_Icon's ShowingHint: the hint points at this icon */
 	bool IsShowingHint() const;
 
+	/** The name of the icon this shows (its image's texture, "T_GreenDiamond" -> "Green Diamond"); empty for none */
+	UFUNCTION(BlueprintPure, Category = "Icon")
+	FText GetIconName() const;
+
 	/**
 	 * A board icon that is its cell's placed icon, hinted (a mistake hint: placed where it doesn't go): the cell shows
 	 * its big image, not this icon, so the cell (UGameCellWidget) runs the sparkles around that image (Over) each tick

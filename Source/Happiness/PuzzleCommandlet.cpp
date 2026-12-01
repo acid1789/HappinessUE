@@ -368,6 +368,167 @@ namespace
 		Res.bSolved = true;
 		return Res;
 	}
+
+	// -hintaudit: every kind of hint each clue type gives, for Tools/hint_audit.sh's page. A kind is the hint's lesson,
+	// its action and its explanation with the clue's icons as [A] [B] [C] (its slots), the hint's own icon as [T] when
+	// it isn't one of them, other icons as [X], and numbers as N. Each kind keeps its count and up to three example
+	// boards (the board, the solution, the clue, the hint)
+	struct FAuditKind
+	{
+		FString Lesson, Template;
+		int32 Order = 0;	// the lesson's place in the lesson order (ECampaignLesson)
+		bool bSet = false, bFallback = false;
+		int32 Count = 0;
+		TArray<FString> Examples;
+	};
+
+	FString JsonEscape(const FString& In)
+	{
+		FString Out;
+		for (const TCHAR Ch : In)
+		{
+			if (Ch == TEXT('"') || Ch == TEXT('\\'))
+				Out.AppendChar(TEXT('\\'));
+			if (Ch == TEXT('\n'))
+			{
+				Out += TEXT("\\n");
+				continue;
+			}
+			Out.AppendChar(Ch);
+		}
+		return Out;
+	}
+
+	FString HelpJson(const FClueHelp& Help)
+	{
+		TArray<FString> Parts;
+		for (const FClueHelpSegment& Seg : Help.Segments)
+		{
+			Parts.Add(Seg.Type == EClueHelpSegementType::Text
+				? FString::Printf(TEXT("{\"t\":\"%s\"}"), *JsonEscape(Seg.Text.TrimStartAndEnd()))
+				: FString::Printf(TEXT("{\"r\":%d,\"i\":%d}"), Seg.IconRow, Seg.IconColumn));
+		}
+		return TEXT("[") + FString::Join(Parts, TEXT(",")) + TEXT("]");
+	}
+
+	void AuditHints(UPuzzle& P, TMap<FString, FAuditKind>& Kinds, int32& Steps)
+	{
+		P.Reset();
+		const int32 MaxSteps = P.m_iSize * P.m_iSize * P.m_iSize * 2;
+		for (int32 Step = 0; Step < MaxSteps && !P.IsSolved(); Step++)
+		{
+			Steps++;
+			for (UClue* C : P.m_Clues)
+			{
+				if (!C || C->m_Type == eClueType::Given)
+					continue;
+				// Only a clue that can do something now (as UPuzzle::FindBestHint)
+				const TArray<FPuzzleRow> Saved = P.m_Rows;
+				const int32 UseCount = C->m_iUseCount;
+				P.m_bHypothetical = true;
+				C->Analyze(P);
+				P.m_bHypothetical = false;
+				const bool bProgress = C->m_iUseCount > UseCount;
+				P.m_Rows = Saved;
+				C->m_iUseCount = UseCount;
+				if (!bProgress)
+					continue;
+
+				TArray<int> SlotRows, SlotIcons;
+				C->GetRows(SlotRows);
+				C->GetIcons(&P, SlotIcons);
+				// The hint as the Hint button makes it from this clue (UHint::Init as UPuzzle::FindBestHint calls it)
+				{
+					UHint* H = NewObject<UHint>(&P);
+					if (!H->Init(P, *C))
+						continue;
+					const FClueHelp Why = H->GetExplanation();
+					P.m_Rows = Saved;
+					FString Template;
+					for (const FClueHelpSegment& Seg : Why.Segments)
+					{
+						if (Seg.Type == EClueHelpSegementType::Text)
+						{
+							FString Piece;
+							for (const TCHAR Ch : Seg.Text.TrimStartAndEnd())
+							{
+								if (FChar::IsDigit(Ch))
+								{
+									if (!Piece.EndsWith(TEXT("N")))
+										Piece.AppendChar(TEXT('N'));
+								}
+								else
+									Piece.AppendChar(Ch);
+							}
+							Template += (Template.IsEmpty() ? TEXT("") : TEXT(" ")) + Piece;
+							continue;
+						}
+						FString Role = TEXT("X");
+						for (int32 Slot = 0; Slot < SlotRows.Num() && Slot < SlotIcons.Num(); Slot++)
+						{
+							if (SlotRows[Slot] == Seg.IconRow && SlotIcons[Slot] == Seg.IconColumn)
+							{
+								Role = FString::Chr(TEXT('A') + Slot);
+								break;
+							}
+						}
+						if (Role == TEXT("X") && Seg.IconRow == H->Row && Seg.IconColumn == H->Icon)
+							Role = TEXT("T");
+						Template += (Template.IsEmpty() ? TEXT("[") : TEXT(" [")) + Role + TEXT("]");
+					}
+					const FString Lesson = UCampaignTree::GetLessonDisplayName(C->GetCampaignLesson()).ToString();
+					const FString TypeName = C->m_Type == eClueType::Vertical ? StaticEnum<eVerticalType>()->GetNameStringByValue((int64)C->m_VerticalType)
+						: C->m_Type == eClueType::Horizontal ? StaticEnum<eHorizontalType>()->GetNameStringByValue((int64)C->m_HorizontalType)
+						: TEXT("NotHere");
+					const FString Key = Lesson + TEXT("|") + (H->bSetFinalIcon ? TEXT("set") : TEXT("elim")) + TEXT("|") + Template;
+					FAuditKind& Kind = Kinds.FindOrAdd(Key);
+					if (Kind.Count == 0)
+					{
+						Kind.Lesson = Lesson;
+						Kind.Order = (int32)C->GetCampaignLesson();
+						Kind.Template = Template;
+						Kind.bSet = H->bSetFinalIcon;
+						Kind.bFallback = Why.Segments.Num() > 0 && Why.Segments[0].Type == EClueHelpSegementType::Text && Why.Segments[0].Text == TEXT("So");
+					}
+					Kind.Count++;
+					if (Kind.Examples.Num() >= 3)
+						continue;
+					// The board: each cell's placed icon (-1: none) and the icons still possible there
+					TArray<FString> Rows, Solution;
+					for (int32 r = 0; r < P.m_iSize; r++)
+					{
+						TArray<FString> Cells, SolRow;
+						for (int32 c = 0; c < P.m_iSize; c++)
+						{
+							const FPuzzleCell& Cell = P.m_Rows[r].m_Cells[c];
+							TArray<FString> Can;
+							for (int32 v = 0; v < P.m_iSize; v++)
+								if (Cell.m_bValues[v])
+									Can.Add(FString::FromInt(v));
+							Cells.Add(FString::Printf(TEXT("[%d,[%s]]"), Cell.m_iFinalIcon, *FString::Join(Can, TEXT(","))));
+							SolRow.Add(FString::FromInt(P.SolutionIcon(r, c)));
+						}
+						Rows.Add(TEXT("[") + FString::Join(Cells, TEXT(",")) + TEXT("]"));
+						Solution.Add(TEXT("[") + FString::Join(SolRow, TEXT(",")) + TEXT("]"));
+					}
+					TArray<FString> Slots;
+					for (int32 Slot = 0; Slot < SlotRows.Num() && Slot < SlotIcons.Num(); Slot++)
+						Slots.Add(FString::Printf(TEXT("[%d,%d]"), SlotRows[Slot], SlotIcons[Slot]));
+					Kind.Examples.Add(FString::Printf(TEXT("{\"size\":%d,\"type\":\"%s\",\"clue\":%s,\"slots\":[%s],\"row\":%d,\"col\":%d,\"icon\":%d,")
+						TEXT("\"text\":%s,\"board\":[%s],\"solution\":[%s]}"),
+						P.m_iSize, *TypeName, *HelpJson(C->ClueHelp), *FString::Join(Slots, TEXT(",")), H->Row, H->Col, H->Icon,
+						*HelpJson(Why), *FString::Join(Rows, TEXT(",")), *FString::Join(Solution, TEXT(","))));
+				}
+			}
+			UHint* Next = P.GenerateHint(P.m_Clues);
+			if (!Next)
+				break;
+			if (Next->bSetFinalIcon)
+				P.SetFinalIcon(Next->Row, Next->Col, Next->Icon);
+			else
+				P.EliminateIcon(Next->Row, Next->Col, Next->Icon);
+		}
+	}
 }
 
 UPuzzleCommandlet::UPuzzleCommandlet()
@@ -429,6 +590,58 @@ int32 UPuzzleCommandlet::Main(const FString& Params)
 	// deduction straight from a clue, the lesson's clues first) and print each step's explanation and move
 	const bool bTutorial = FParse::Param(Cmd, TEXT("tutorial"));
 	bCheckMistakes = FParse::Param(Cmd, TEXT("mistakes"));
+
+	// -hintaudit [-auditseeds=N]: every kind of hint by clue type, with example boards, to Saved/HintAudit/hints.json
+	// (Tools/hint_audit.sh makes the page). Free puzzles 3x3 to 7x7 at every difficulty, seeds 1-N (20), and each
+	// lesson's own puzzles (4x4 and 5x5), so the rarer clue types show up too
+	if (FParse::Param(Cmd, TEXT("hintaudit")))
+	{
+		int32 AuditSeeds = 20;
+		FParse::Value(Cmd, TEXT("auditseeds="), AuditSeeds);
+		TMap<FString, FAuditKind> Kinds;
+		int32 Puzzles = 0, Steps = 0;
+		for (int32 AuditSize = 3; AuditSize <= 7; AuditSize++)
+		{
+			for (int32 AuditDiff = 0; AuditDiff <= 2; AuditDiff++)
+			{
+				for (int32 Seed = 1; Seed <= AuditSeeds; Seed++)
+				{
+					TStrongObjectPtr<UPuzzle> Puzzle(NewObject<UPuzzle>(GetTransientPackage()));
+					Puzzle->Init(Seed, AuditSize, AuditDiff);
+					AuditHints(*Puzzle, Kinds, Steps);
+					Puzzles++;
+				}
+			}
+		}
+		for (int32 LessonValue = (int32)ECampaignLesson::VerticalTwo; LessonValue <= (int32)ECampaignLesson::NextToEitherOr; LessonValue++)
+		{
+			for (const int32 AuditSize : { 4, 5 })
+			{
+				for (int32 Seed = 1; Seed <= AuditSeeds; Seed++)
+				{
+					TStrongObjectPtr<UPuzzle> Puzzle(NewObject<UPuzzle>(GetTransientPackage()));
+					if (!Puzzle->InitCampaign(Seed, AuditSize, 1, (ECampaignLesson)LessonValue))
+						continue;
+					AuditHints(*Puzzle, Kinds, Steps);
+					Puzzles++;
+				}
+			}
+		}
+		TArray<FString> KindJson;
+		for (const TPair<FString, FAuditKind>& Pair : Kinds)
+		{
+			const FAuditKind& Kind = Pair.Value;
+			KindJson.Add(FString::Printf(TEXT("{\"lesson\":\"%s\",\"order\":%d,\"template\":\"%s\",\"set\":%s,\"fallback\":%s,\"count\":%d,\"examples\":[%s]}"),
+				*JsonEscape(Kind.Lesson), Kind.Order, *JsonEscape(Kind.Template), Kind.bSet ? TEXT("true") : TEXT("false"),
+				Kind.bFallback ? TEXT("true") : TEXT("false"), Kind.Count, *FString::Join(Kind.Examples, TEXT(","))));
+		}
+		const FString JsonPath = FPaths::ProjectSavedDir() / TEXT("HintAudit/hints.json");
+		FFileHelper::SaveStringToFile(TEXT("{\"kinds\":[") + FString::Join(KindJson, TEXT(",\n")) + TEXT("]}"), *JsonPath,
+			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("HINTAUDIT puzzles=%d boards=%d kinds=%d -> %s\n"), Puzzles, Steps, Kinds.Num(),
+			*FPaths::ConvertRelativePathToFull(JsonPath)), *OutPath);
+		return 0;
+	}
 
 	// -dailies=YYYYMMDD:N checks the daily puzzles of N dates from that one, one summary line per date
 	FString Dailies;
