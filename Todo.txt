@@ -12,6 +12,10 @@ Steam
 
 
 Usage Analytics
+Save import/export
+Percentage completion
+Icon set tokens
+Playtimes
 
 OnePlus 10T: 2412x1080
 IPad: 2256 x 1488

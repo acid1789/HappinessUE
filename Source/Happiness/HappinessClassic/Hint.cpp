@@ -59,7 +59,8 @@ bool UHint::Init(UPuzzle& P, UClue& C, bool bPreferPlacement)
 	if (bPreferPlacement)
 	{
 		// Icons that must share a column with only one column in common on the board: place one that isn't
-		// placed yet there. One look at the board: "[Cosmos] and [Sundae] can only be together in this column"
+		// placed yet there ("You have [Cosmos] in this column, so [Sundae] has to be here too"; with no partner placed
+		// there it isn't one step, and the explanation's walk gives one of the steps instead)
 		TArray<int> ClueSlotRows, ClueSlotIcons;
 		C.GetRows(ClueSlotRows);
 		C.GetIcons(&P, ClueSlotIcons);
@@ -830,6 +831,12 @@ FClueHelp UHint::GetExplanation()
 	{
 		if (ClueRows[i] < 0)
 			continue;
+		// Next To and Not Next To show their first icon twice (either side of the other): one slot for it
+		bool bRepeat = false;
+		for (int s = 0; s < SlotRows.Num(); s++)
+			bRepeat |= SlotRows[s] == ClueRows[i] && SlotIcons[s] == ClueIcons[i];
+		if (bRepeat)
+			continue;
 		if (ClueRows[i] == Row && ClueIcons[i] == Icon)
 			Subject = SlotRows.Num();
 		SlotRows.Add(ClueRows[i]);
@@ -876,6 +883,25 @@ FClueHelp UHint::GetExplanation()
 	P->m_Rows = Base;
 	Settle();
 	Base = P->m_Rows;
+
+	// A three-icon clue rules some columns out by itself (the middle of a span is never at an edge). Every "what if"
+	// below starts from Base, so takes those as done; while the board still has one of them, a reason built on that
+	// would skip a step. Only those eliminations are one step then (the subject here being one is explained below).
+	if (SlotRows.Num() == 3 && (bSetFinalIcon || Base[Row].m_Cells[Col].m_bValues[Icon]))
+	{
+		bool bUnsettled = false;
+		for (int s = 0; s < SlotRows.Num() && !bUnsettled; s++)
+			for (int c = 0; c < Size && !bUnsettled; c++)
+				bUnsettled = Board[SlotRows[s]].m_Cells[c].m_bValues[SlotIcons[s]] && !Base[SlotRows[s]].m_Cells[c].m_bValues[SlotIcons[s]];
+		if (bUnsettled)
+		{
+			P->m_Rows = Board;
+			TheClue->m_iUseCount = SavedUseCount;
+			P->m_bHypothetical = false;
+			bIndirectPlacement = bSetFinalIcon;
+			return GetActionHelp();
+		}
+	}
 	auto AllowedAlone = [&Base](int SlotRow, int SlotIcon, int Column) { return Base[SlotRow].m_Cells[Column].m_bValues[SlotIcon]; };
 	auto EverAllowed = [&](int Slot)
 	{
@@ -930,9 +956,12 @@ FClueHelp UHint::GetExplanation()
 				// placed somewhere isn't the reason then.)
 				ExplainNoRoom(Help, Subject, SlotRows, SlotIcons, Size);
 			}
-			else if (Placed >= 0)
+			else if (Placed >= 0 && (Placed == Col || !IsPositivePair(*TheClue, Subject, Other)))
 			{
-				// "[Daisy] is in this column, so [Top] can't be here"
+				// "[Daisy] is in this column, so [Top] can't be here". Placed elsewhere, only for a pair the clue keeps
+				// apart (a "not"), where that place is the reason. For a pair the clue puts together, the reason is
+				// what the clue needs here, said below ("There's no [Daisy] next to this column"), not where the
+				// partner happens to be.
 				Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
 				Help.AddText(Where(Placed));
 				Help.AddIcon(Row, Icon);
@@ -1103,8 +1132,8 @@ FClueHelp UHint::GetExplanation()
 			}
 
 			// Where the other two can go on the board as it is, fitting the clue with the subject somewhere. When
-			// that's one way only, and it leaves no room for the subject here, say so: "[Cosmos] and [Sundae] can
-			// only be together in this column, so [Peach] can't be here"
+			// that's one way only, and it leaves no room for the subject here, say so: "[Cosmos] and [Sundae] are
+			// both in this column, so [Peach] can't be here"
 			if (!bExplained)
 			{
 				TArray<TPair<int, int>> BoardPairs;
@@ -1129,7 +1158,9 @@ FClueHelp UHint::GetExplanation()
 					}
 				}
 
-				if (BoardPairs.Num() == 1)
+				// Only with both of them placed: while either could still go elsewhere, getting to the one way is the
+				// earlier steps (ruling out its other columns), not something the board shows
+				if (BoardPairs.Num() == 1 && CanA.Num() == 1 && CanB.Num() == 1)
 				{
 					const int PinA = BoardPairs[0].Key;
 					const int PinB = BoardPairs[0].Value;
@@ -1143,17 +1174,17 @@ FClueHelp UHint::GetExplanation()
 						Help.AddIcon(SlotRows[A], SlotIcons[A]);
 						if (PinA == PinB)
 						{
-							// "[Cosmos] and [Sundae] can only be together in this column, so [Peach] can't be here"
+							// "[Cosmos] and [Sundae] are both in column 2, so [Peach] can't be here"
 							Help.AddText(TEXT("and"));
 							Help.AddIcon(SlotRows[B], SlotIcons[B]);
-							Help.AddText(FString::Printf(TEXT("can only be together %s, so"), *DescribeColumn(PinA, Col)));
+							Help.AddText(FString::Printf(TEXT("are both %s, so"), *DescribeColumn(PinA, Col)));
 						}
 						else
 						{
-							// "[A] can only be in column 2 and [B] directly right of this column, so [S] can't be here"
-							Help.AddText(FString::Printf(TEXT("can only be %s and"), *DescribeColumn(PinA, Col)));
+							// "[A] is in column 2 and [B] is directly right of this column, so [S] can't be here"
+							Help.AddText(FString::Printf(TEXT("is %s and"), *DescribeColumn(PinA, Col)));
 							Help.AddIcon(SlotRows[B], SlotIcons[B]);
-							Help.AddText(DescribeColumn(PinB, Col) + TEXT(", so"));
+							Help.AddText(TEXT("is ") + DescribeColumn(PinB, Col) + TEXT(", so"));
 						}
 						Help.AddIcon(Row, Icon);
 						Help.AddText(TEXT("can't be here"));
@@ -1349,14 +1380,20 @@ FClueHelp UHint::GetExplanation()
 					// The subject here takes this column in its row
 					if (SlotRows[MainSlot] == Row && M == Col)
 						continue;
-					bool bOtherAlways = true, bOtherCan = false;
+					bool bOtherAlways = true, bOtherCan = false, bOtherAny = false;
 					for (int O : CanOther)
 					{
-						const bool bBeside = FMath::Abs(O - M) == 1 && !(SlotRows[OtherSlot] == SlotRows[MainSlot] && O == M);
+						// The same row as the main icon: not in the column it takes
+						if (SlotRows[OtherSlot] == SlotRows[MainSlot] && O == M)
+							continue;
+						const bool bBeside = FMath::Abs(O - M) == 1;
 						bOtherAlways &= bBeside;
 						bOtherCan |= bBeside;
+						bOtherAny = true;
 					}
-					if (FMath::Abs(M - Col) == 1 && bOtherAlways)
+					if (!bOtherAny)
+						bAllFail = false;
+					else if (FMath::Abs(M - Col) == 1 && bOtherAlways)
 						BothCols.Add(M);
 					else if (FMath::Abs(M - Col) != 1 && !bOtherCan)
 						NeitherCols.Add(M);
@@ -1491,14 +1528,13 @@ FClueHelp UHint::GetExplanation()
 
 			if (!bExplained)
 			{
-				// "[Bow] and [Hat] can't both fit, so [Top] can't be here"
-				Help.AddIcon(SlotRows[A], SlotIcons[A]);
-				Help.AddText(TEXT("and"));
-				Help.AddIcon(SlotRows[B], SlotIcons[B]);
-				Help.AddText(TEXT("can't both fit, so"));
-				Help.AddIcon(Row, Icon);
-				Help.AddText(TEXT("can't be here"));
-				bExplained = true;
+				// No reason above: it's the two others' columns taken together that don't fit ("[Bow] and [Hat] can't
+				// both fit"), which comes from narrowing them down first. Not a single step: the plain action, which
+				// GetExplanation's callers treat as unexplained
+				P->m_Rows = Board;
+				TheClue->m_iUseCount = SavedUseCount;
+				P->m_bHypothetical = false;
+				return GetActionHelp();
 			}
 		}
 
@@ -1576,8 +1612,8 @@ FClueHelp UHint::GetExplanation()
 			}
 		}
 
-		// The subject goes here. Icons that must share a column, with this the only column they all can be in:
-		// "[Cosmos] and [Sundae] can only be together in this column, so [Cosmos] goes here"
+		// The subject goes here. Icons that must share a column, with this the only column they all can be in and a
+		// partner already placed here
 		const TArray<int> Together = GetTogetherSlots(*TheClue);
 		if (!bExplained && Together.Contains(Subject))
 		{
@@ -1594,23 +1630,31 @@ FClueHelp UHint::GetExplanation()
 			for (int Slot : Together)
 				bOnlyHere &= Board[SlotRows[Slot]].m_Cells[Col].m_bValues[SlotIcons[Slot]];
 
+			// A partner already placed in this column: "You have [Cosmos] in this column, so [Peach] has to be here too"
+			int PlacedPartner = INDEX_NONE;
 			if (bOnlyHere)
 			{
-				Help.AddIcon(Row, Icon);
-				int Listed = 1;
 				for (int Slot : Together)
 				{
-					if (Slot == Subject)
-						continue;
-					Listed++;
-					Help.AddText(Listed == Together.Num() ? TEXT("and") : TEXT(","));
-					Help.AddIcon(SlotRows[Slot], SlotIcons[Slot]);
+					if (Slot != Subject && Board[SlotRows[Slot]].m_Cells[Col].m_iFinalIcon == SlotIcons[Slot])
+					{
+						PlacedPartner = Slot;
+						break;
+					}
 				}
-				Help.AddText(TEXT("can only be together in this column, so"));
+			}
+			if (PlacedPartner != INDEX_NONE)
+			{
+				Help.AddText(TEXT("You have"));
+				Help.AddIcon(SlotRows[PlacedPartner], SlotIcons[PlacedPartner]);
+				Help.AddText(TEXT("in this column, so"));
 				Help.AddIcon(Row, Icon);
-				Help.AddText(TEXT("goes here"));
+				Help.AddText(TEXT("has to be here too"));
 				bExplained = true;
 			}
+			// With no partner placed here, "only column they can be in together" is the end of several of the clue's
+			// steps (each partner ruling the subject out of a column), not one: left to the walk below, which makes the
+			// hint one of those steps instead (bIndirectPlacement, see Init)
 		}
 
 		// Both partners of a three-icon clue placed: where the clue leaves the subject with the two of them together
