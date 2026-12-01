@@ -102,6 +102,7 @@ public:
 	static UPuzzleSlotSubsystem* GetInstance() { return Instance.Get(); }
 
 private:
+	friend class FSaveTransfer;
 	static FString GetSlotName(EPuzzleSlot Slot);
 	UHappinessSaveGame* LoadSlot(EPuzzleSlot Slot) const;
 

@@ -553,6 +553,7 @@ public:
 	const FCampaignSaveData& GetSaveData() const { return Data; }
 
 private:
+	friend class FSaveTransfer;
 	struct FStage
 	{
 		int32 Size;

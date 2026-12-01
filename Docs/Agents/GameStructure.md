@@ -306,3 +306,30 @@ no rules subject, and Game Basics (VerticalTwo, which teaches the game itself), 
 Campaign/Lessons puzzle slots keep the board's original `FCampaignSaveData::OpenSeed`, not the stage's advanced `NextSeed`. Once completion advances the stage seed and closes the puzzle, its end-screen snapshot is inactive even if undo/solution capture is unavailable; leaving an unfinished session remains resumable. Resume also rejects older finished-session slots mislabeled with `OpenSeed + 1`. Regression check: `Tools/puzzle.sh -saveresume` (in-memory serialization; no player save writes).
 
 The shared Campaign tree heading is mode-aware (`UCampaignTreeWidget::RefreshHeading`): Lessons keeps its designer brush; Campaign uses `T_CampaignHeading` in the same title slot. The latter is explicitly cooked via `PAL_LoadedByCode`. Render either mode with `RenderWidget`'s `PreviewTreeMode` (0 Lessons, 1 Campaign), without changing live progression.
+
+
+### Portable save backups
+
+Player Info has Import Save / Export Save buttons (`UI/PlayerInfoPanel`, `HappinessClassic/SaveTransfer.*`).
+Backups are `.happiness` files: raw DEFLATE of UTF-8 JSON, without a ZIP or zlib header. Both compressed
+and expanded data are limited to 8 MB; truncated streams and trailing bytes are rejected. Internally the
+version-1 JSON document identifies itself as `HappinessSave` and contains the main save plus all four
+mode slots (missing slots are explicit nulls). Import decompresses and validates the entire document first, asks for confirmation in Player Info,
+backs up existing slot files under `Saved/SaveBackups/<timestamp-guid>/`, and restores old bytes if a write fails.
+Serialization uses `UHappinessSaveGame::bTransferIO` so it cannot overwrite imported data with the live
+subsystems or accidentally copy a puzzle into a different mode's slot. After import, live subsystem data
+is replaced and the current map reloads to refresh the controller's level/experience and menu state.
+Ad removal and purchased Streak Saver inventory remain local/store-controlled; importing does not grant them.
+
+`SaveFileDialog.*` uses Windows file dialogs. On mobile, export shares a temporary `.happiness` attachment
+through the native share sheet; import uses Android's Storage Access Framework or the iOS Files picker.
+Android shares through a non-exported FileProvider with temporary read permission, restricted to
+`cache/happiness_save_exports/` (`Android/happiness_save_paths.xml`, registered in `Happiness_UPL.xml`).
+Base64 is only the JNI transport; it is not written in the file. iPad's share sheet has a popover anchor.
+Temporary exports stay available for receivers that read after the share UI closes. Android's success message
+means the file is ready to share, not proof that a recipient saved/uploaded it. Mobile sharing needs device validation.
+There is currently no signature or encryption: field validation rejects invalid data, but does not prevent
+someone editing valid progression values. Backups from before new required save fields may need a future
+format migration rather than silently accepting incomplete data.
+
+Targeted in-memory tests: `Tools/puzzle.sh -savetransfer`. They do not touch the player's save files.

@@ -177,6 +177,7 @@ public:
 	UPuzzle* GetLastScoredPuzzle() const { return LastScoredPuzzle.Get(); }
 
 private:
+	friend class FSaveTransfer;
 	void Changed();
 
 	FFreePlaySaveData Data;

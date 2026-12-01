@@ -210,6 +210,7 @@ public:
 	void AddPlaySeconds(float Seconds) { Data.PlaySeconds += FMath::Max(Seconds, 0.f); }
 
 private:
+	friend class FSaveTransfer;
 	void Save();
 
 	/** The streak as of a date: its last day (solved, or covered by savers), the saver days left and the days missed

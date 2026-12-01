@@ -7,6 +7,14 @@
 		<addAttribute tag="application" name="android:appCategory" value="game"/>
 		<!-- The daily puzzle reminder (UDailyReminderSubsystem): Android 13+ only notifies with this permission -->
 		<addPermission android:name="android.permission.POST_NOTIFICATIONS"/>
+        <addElements tag="application">
+            <provider android:name="androidx.core.content.FileProvider"
+                android:authorities="${applicationId}.happinesssave"
+                android:exported="false" android:grantUriPermissions="true">
+                <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                    android:resource="@xml/happiness_save_paths" />
+            </provider>
+        </addElements>
 	</androidManifestUpdates>
 
 	<gameActivityOnCreateBeginningAdditions>
@@ -52,6 +60,70 @@
 
 	<gameActivityClassAdditions>
 		<insert>
+
+    private static final int Happiness_SaveImportRequest = 7212;
+    // Binary bytes cross JNI as base64 only; the document itself contains raw compressed bytes.
+    public native void nativeHappinessSaveDocument(boolean success, String data, String error);
+
+    public void AndroidThunkJava_Happiness_SaveDocument(final boolean exporting, final String data)
+    {
+        runOnUiThread(new Runnable() { public void run() {
+            try {
+                if (exporting) {
+                    java.io.File directory = new java.io.File(getCacheDir(),
+                        "happiness_save_exports/" + java.util.UUID.randomUUID().toString());
+                    if (!directory.mkdirs()) throw new java.io.IOException();
+                    java.io.File file = new java.io.File(directory, "Happiness-save.happiness");
+                    try (java.io.OutputStream stream = new java.io.FileOutputStream(file)) {
+                        stream.write(android.util.Base64.decode(data, android.util.Base64.NO_WRAP));
+                    }
+                    android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                        GameActivity.this, getPackageName() + ".happinesssave", file);
+                    android.content.Intent share = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    share.setType("application/octet-stream");
+                    share.putExtra(android.content.Intent.EXTRA_STREAM, uri);
+                    share.setClipData(android.content.ClipData.newRawUri("Happiness save", uri));
+                    share.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(android.content.Intent.createChooser(share, "Export Happiness Save"));
+                    // Android cannot report whether a recipient uploaded it. This only means ready to share.
+                    nativeHappinessSaveDocument(true, "", "");
+                    // Leave the cache file alive for recipients that read it after returning to the game.
+                } else {
+                    android.content.Intent picker = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+                    picker.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                    picker.setType("*/*");
+                    startActivityForResult(picker, Happiness_SaveImportRequest);
+                }
+            } catch (Exception e) {
+                nativeHappinessSaveDocument(false, "", "The save could not be shared or the file picker could not be opened.");
+            }
+        }});
+    }
+
+    private void Happiness_SaveDocumentResult(int requestCode, int resultCode, android.content.Intent data)
+    {
+        if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
+            nativeHappinessSaveDocument(false, "", ""); return;
+        }
+        final android.net.Uri uri = data.getData();
+        new Thread(new Runnable() { public void run() {
+            try (java.io.InputStream stream = getContentResolver().openInputStream(uri);
+                 java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
+                if (stream == null) throw new java.io.IOException();
+                byte[] chunk = new byte[8192];
+                int count;
+                while ((count = stream.read(chunk)) != -1) {
+                    if (bytes.size() + count &gt; 8 * 1024 * 1024) throw new java.io.IOException();
+                    bytes.write(chunk, 0, count);
+                }
+                nativeHappinessSaveDocument(true,
+                    android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP), "");
+            } catch (Exception e) {
+                nativeHappinessSaveDocument(false, "", "The backup could not be read (maximum size 8 MB).");
+            }
+        }}).start();
+    }
+
 	/** A reminder brought the running game back (onNewIntent), until UDailyReminderSubsystem takes it */
 	private volatile boolean Happiness_bNotificationTapped = false;
 
@@ -149,4 +221,14 @@
 	}
 		</insert>
 	</gameActivityClassAdditions>
+
+    <gameActivityOnActivityResultAdditions>
+        <insert>
+        if (requestCode == Happiness_SaveImportRequest)
+            Happiness_SaveDocumentResult(requestCode, resultCode, data);
+        </insert>
+    </gameActivityOnActivityResultAdditions>
+    <resourceCopies>
+        <copyFile src="$S(PluginDir)/Android/happiness_save_paths.xml" dst="$S(BuildDir)/res/xml/happiness_save_paths.xml" />
+    </resourceCopies>
 </root>

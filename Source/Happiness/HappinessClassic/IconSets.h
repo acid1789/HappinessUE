@@ -205,6 +205,7 @@ public:
 	void SetBorrowedSets(const TArray<FName>& Ids);
 
 private:
+	friend class FSaveTransfer;
 	/** Rebuild the player's collection's sets: the default ones, then the unlocked ones */
 	UFUNCTION()
 	void Refresh();

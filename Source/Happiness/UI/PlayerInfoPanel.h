@@ -62,6 +62,15 @@ private:
 	/** Class's screen, made over the whole menu the first time (Screen keeps it), then shown */
 	UUserWidget* OpenScreen(TObjectPtr<UUserWidget>& Screen, UClass* Class);
 	void PlaySound(USoundBase* Sound) const;
+	void ShowTransferMessage(const FString& Message);
+	UFUNCTION() void HandleImportClicked();
+	UFUNCTION() void HandleExportClicked();
+	bool bTransferring = false;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TransferMessage;
+	UPROPERTY(Transient) TObjectPtr<UButton> ImportButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> ExportButton;
+	UPROPERTY(Transient) TObjectPtr<UUserWidget> ImportDialog;
+	UPROPERTY() TObjectPtr<UTexture2D> TransferButtonsTexture;
 
 	UFUNCTION()
 	void HandleCloseClicked();

@@ -1,4 +1,7 @@
 #include "UI/PlayerInfoPanel.h"
+#include "HappinessClassic/SaveTransfer.h"
+#include "SaveFileDialog.h"
+#include "UI/ConfirmDialogWidget.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -41,6 +44,8 @@ UPlayerInfoPanel::UPlayerInfoPanel(const FObjectInitializer& ObjectInitializer)
 	static ConstructorHelpers::FObjectFinder<UFont> Font(TEXT("/Game/Happiness/UI/Fonts/LessonsSerif_Font.LessonsSerif_Font"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Accept(TEXT("/Game/General/Audio/Cues/MenuAccept.MenuAccept"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Cancel(TEXT("/Game/General/Audio/Cues/MenuCancel.MenuCancel"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> TransferButtons(TEXT("/Game/General/Textures/T_LessonNotebookButtons.T_LessonNotebookButtons"));
+	TransferButtonsTexture = TransferButtons.Object;
 	PanelTexture = Panel.Object;
 	RewardAtlasTexture = RewardArt.Object;
 	PanelFont = Font.Object;
@@ -156,6 +161,32 @@ void UPlayerInfoPanel::BuildLayout()
 	OptionsButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleOptionsClicked);
 	RulesButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleRulesClicked);
 	IconSetsButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleIconSetsClicked);
+
+	auto MakeTransferButton = [&](const TCHAR* Name, const FText& Label, float X)
+	{
+		UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), Name);
+		FSlateBrush Brush;
+		Brush.SetResourceObject(TransferButtonsTexture);
+		Brush.DrawAs = ESlateBrushDrawType::Image;
+		Brush.SetUVRegion(FBox2f(FVector2f(.03f, .06f), FVector2f(.98f, .485f)));
+		FButtonStyle Style;
+		Style.Normal = Style.Hovered = Style.Pressed = Style.Disabled = Brush;
+		Style.Hovered.TintColor = FSlateColor(FLinearColor(1.07f, 1.07f, 1.07f));
+		Style.Pressed.TintColor = FSlateColor(FLinearColor(.85f, .85f, .85f));
+		Style.NormalPadding = Style.PressedPadding = FMargin(32.f, 4.f);
+		Button->SetStyle(Style);
+		Button->SetCursor(EMouseCursor::Hand);
+		Button->AddChild(MakeText(Label, 25, InfoInk));
+		Place(Button, FVector2D(X, 620.f), FVector2D(340.f, 56.f))->SetZOrder(4);
+		return Button;
+	};
+	ImportButton = MakeTransferButton(TEXT("ImportSave"), LOCTEXT("ImportSave", "Import Save"), 130.f);
+	ExportButton = MakeTransferButton(TEXT("ExportSave"), LOCTEXT("ExportSave", "Export Save"), 530.f);
+	ImportButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleImportClicked);
+	ExportButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleExportClicked);
+	TransferMessage = MakeText(FText::GetEmpty(), 20, InfoInk);
+	TransferMessage->SetAutoWrapText(true);
+	Place(TransferMessage, FVector2D(175.f, 170.f), FVector2D(1150.f, 50.f))->SetZOrder(5);
 
 	CloseButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("CloseButton"));
 	FButtonStyle CloseStyle;
@@ -301,6 +332,63 @@ void UPlayerInfoPanel::HandleIconSetsClicked()
 		IconSets->OnClosed.AddUObject(this, &UPlayerInfoPanel::Refresh);
 		IconSets->Show();
 	}
+}
+
+void UPlayerInfoPanel::ShowTransferMessage(const FString& Message)
+{
+	bTransferring = false;
+	if (ImportButton) ImportButton->SetIsEnabled(true);
+	if (ExportButton) ExportButton->SetIsEnabled(true);
+	if (TransferMessage) TransferMessage->SetText(FText::FromString(Message));
+}
+
+void UPlayerInfoPanel::HandleExportClicked()
+{
+	if (bTransferring) return;
+	FString Json, Error;
+	if (!FSaveTransfer::ExportJson(Json, Error)) { ShowTransferMessage(Error); return; }
+	bTransferring = true;
+	ImportButton->SetIsEnabled(false); ExportButton->SetIsEnabled(false);
+	HappinessSaveFiles::Open(true, Json, [WeakThis = TWeakObjectPtr<UPlayerInfoPanel>(this)](bool Success, FString, FString Message)
+	{
+		if (WeakThis.IsValid())
+		{
+#if PLATFORM_ANDROID
+			WeakThis->ShowTransferMessage(Success ? LOCTEXT("ReadyToShare", "Save ready to share.").ToString() : Message);
+#else
+			WeakThis->ShowTransferMessage(Success ? LOCTEXT("Exported", "Save exported.").ToString() : Message);
+#endif
+		}
+	});
+}
+
+void UPlayerInfoPanel::HandleImportClicked()
+{
+	if (bTransferring) return;
+	bTransferring = true;
+	ImportButton->SetIsEnabled(false); ExportButton->SetIsEnabled(false);
+	HappinessSaveFiles::Open(false, {}, [WeakThis = TWeakObjectPtr<UPlayerInfoPanel>(this)](bool Success, FString Json, FString Message)
+	{
+		if (!WeakThis.IsValid()) return;
+		UPlayerInfoPanel* Panel = WeakThis.Get();
+		if (!Success) { Panel->ShowTransferMessage(Message); return; }
+		if (!FSaveTransfer::ValidateJson(Json, Message)) { Panel->ShowTransferMessage(Message); return; }
+		UClass* DialogClass = LoadClass<UConfirmDialogWidget>(nullptr, TEXT("/Game/Happiness/UI/WBP_ConfirmDialog.WBP_ConfirmDialog_C"));
+		UConfirmDialogWidget* Dialog = Cast<UConfirmDialogWidget>(Panel->OpenScreen(Panel->ImportDialog, DialogClass));
+		if (!Dialog) { Panel->ShowTransferMessage(TEXT("The import confirmation could not be opened.")); return; }
+		Dialog->TakeWidget();
+		Dialog->Ask(LOCTEXT("ImportQuestion", "Replace your saved progress?"),
+			LOCTEXT("ImportDescription", "This restores the selected backup, including puzzles in progress. Your current save is backed up first. The game will return to the main screen. Store purchases stay with this installation.").ToString(),
+			[WeakThis, Json = MoveTemp(Json)]()
+			{
+				if (!WeakThis.IsValid()) return;
+				FString Error;
+				if (!FSaveTransfer::ImportJson(Json, Error)) { WeakThis->ShowTransferMessage(Error); return; }
+				UGameplayStatics::OpenLevel(WeakThis.Get(), FName(*UGameplayStatics::GetCurrentLevelName(WeakThis.Get(), true)));
+			},
+			[WeakThis]() { if (WeakThis.IsValid()) WeakThis->ShowTransferMessage({}); },
+			LOCTEXT("ImportConfirm", "Import Save"));
+	});
 }
 
 void UPlayerInfoPanel::PlaySound(USoundBase* Sound) const

@@ -119,11 +119,14 @@ public:
 	bool IsBoardSolved() const;
 
 private:
+	friend class FSaveTransfer;
 	/** UndoActions, UndoSolution and HiddenClues from the puzzle being played (PC_Happiness's HappinessPuzzle, on its screen) */
 	void CaptureUndo();
 
 	/** Read from disk, so not a new save of the current game: writing it again doesn't touch the puzzle slots */
 	bool bLoadedFromDisk = false;
+	/** Import/export must not capture live data or touch mode slots through serialization. */
+	static bool bTransferIO;
 
 	/** The last game save read from disk (PC_Happiness's LoadHappiness, as a puzzle is resumed): RestoreUndo's */
 	static TWeakObjectPtr<UHappinessSaveGame> LastLoaded;
