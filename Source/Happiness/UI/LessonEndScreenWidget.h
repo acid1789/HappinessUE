@@ -209,4 +209,8 @@ private:
 	int32 RevealedCount = 0;
 	float FillElapsed = 0.f;
 	bool bUnlockShown = false;
+
+	/** The finished puzzle's size and difficulty, for the icon set token roll once the score is tallied */
+	int32 TokenSize = 0;
+	int32 TokenDifficulty = 0;
 };

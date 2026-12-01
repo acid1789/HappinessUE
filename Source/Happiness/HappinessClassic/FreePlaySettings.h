@@ -166,6 +166,9 @@ public:
 
 	const FFreePlaySaveData& GetSaveData() const { return Data; }
 
+	/** The puzzle GetLastFreePlayScore is for, while it's still around */
+	UPuzzle* GetLastScoredPuzzle() const { return LastScoredPuzzle.Get(); }
+
 private:
 	void Changed();
 

@@ -78,6 +78,14 @@ struct FIconSetSaveData
 	/** Sets that start off (Purchase sets) the player turned on, or bought */
 	UPROPERTY(SaveGame)
 	TArray<FName> EnabledSets;
+
+	/** Icon set tokens the player has, not yet redeemed (a rare reward for finishing a puzzle) */
+	UPROPERTY(SaveGame)
+	int32 Tokens = 0;
+
+	/** Purchase sets unlocked with a token (their Ids): unlocked like bought ones, without the store */
+	UPROPERTY(SaveGame)
+	TArray<FName> RedeemedSets;
 };
 
 /** One set on the icon sets screen */
@@ -155,6 +163,32 @@ public:
 	static TArray<UTexture2D*> GetIconTextures(const UObject* IconSet);
 
 	const FIconSetSaveData& GetSaveData() const { return Data; }
+
+	/**
+	 * Chance of an icon set token for finishing a puzzle, from its size and difficulty (a table: 1 in 960 for 3x3 Easy
+	 * up to 1 in 24 for 8x8 Hard), times TokenMasterBonus for a Master Mode stage. Fixed per puzzle, so solve time
+	 * doesn't matter. Set for every store set to take roughly 500 hours of play.
+	 */
+	static constexpr float TokenMasterBonus = 1.4f;
+	static float GetTokenChance(int32 Size, int32 Difficulty, bool bMaster = false);
+
+	/** Roll for a token for a solved puzzle of this size and difficulty. True if one was won: it's added and saved. */
+	bool RollForToken(int32 Size, int32 Difficulty, bool bMaster = false);
+
+	/** A Purchase set is still locked: something a token could unlock */
+	bool HasRedeemableSet() const;
+
+	/** Icon set tokens the player has */
+	int32 GetTokens() const { return Data.Tokens; }
+
+	/** Change the token count (saved); for development */
+	void SetTokens(int32 Count);
+
+	/** Spend a token on a Purchase set the player doesn't have: it unlocks (and is on), saved. False if it can't. */
+	bool RedeemToken(FName SetId);
+
+	/** The next roll wins (development) */
+	bool bForceNextToken = false;
 
 	/** Fired when a set is turned on or off */
 	FSimpleMulticastDelegate OnEnabledChanged;

@@ -1,5 +1,6 @@
 #include "UI/FreePlayEndScreenWidget.h"
 
+#include "UI/IconSetTokenPopup.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Brushes/SlateNoResource.h"
@@ -279,9 +280,37 @@ void UFreePlayEndScreenWidget::StartDailyBonus(int32 InMultiplier)
 	Elapsed = 0.f;
 }
 
+void UFreePlayEndScreenWidget::WatchForTokenRoll()
+{
+	const UWidget* MenuButton = GetWidgetFromName(TEXT("Button_MainMenu"));
+	if (!MenuButton || !GetGameInstance())
+	{
+		return;
+	}
+	if (!MenuButton->GetIsEnabled())
+	{
+		// Show disables the buttons: a tally is under way
+		bTokenRollArmed = true;
+		return;
+	}
+	if (!bTokenRollArmed || !IsVisible())
+	{
+		return;
+	}
+	bTokenRollArmed = false;
+	// The puzzle the Blueprint just scored (its own LPuzzle variable isn't reachable from here)
+	const UFreePlaySubsystem* FreePlay = UFreePlaySubsystem::Get(this);
+	const UPuzzle* Puzzle = FreePlay ? FreePlay->GetLastScoredPuzzle() : nullptr;
+	if (Puzzle && UFreePlaySubsystem::GetLastFreePlayScore(this).bSolved)
+	{
+		UIconSetTokenPopup::Offer(this, Puzzle->m_iSize, Puzzle->m_iDifficulty);
+	}
+}
+
 void UFreePlayEndScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	WatchForTokenRoll();
 	UpdateNotebookResult();
 
 	switch (State)

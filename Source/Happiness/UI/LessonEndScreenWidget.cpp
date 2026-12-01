@@ -1,4 +1,5 @@
 #include "UI/LessonEndScreenWidget.h"
+#include "UI/IconSetTokenPopup.h"
 #include "HappinessClassic/CampaignTree.h"
 #include "HappinessClassic/Puzzle.h"
 
@@ -344,6 +345,8 @@ void ULessonEndScreenWidget::Show(UPuzzle* Puzzle, float PuzzleSeconds)
 	}
 
 	Result = Campaign->FinishLessonPuzzle(Puzzle);
+	TokenSize = Puzzle->m_iSize;
+	TokenDifficulty = Puzzle->m_iDifficulty;
 
 	// The stage Next Puzzle plays: the one that currently earns points, or after a replay the same stage again (see
 	// UCampaignSubsystem::PrepareNextLessonPuzzle)
@@ -500,6 +503,12 @@ void ULessonEndScreenWidget::Finish()
 		NextPuzzleText->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 	SetButtonsEnabled(true);
+
+	// The score is tallied: a solved puzzle may win an icon set token, shown over this screen
+	if (Result.bSolved)
+	{
+		UIconSetTokenPopup::Offer(this, TokenSize, TokenDifficulty);
+	}
 }
 
 void ULessonEndScreenWidget::ShowUnlock()

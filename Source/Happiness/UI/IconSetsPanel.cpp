@@ -149,6 +149,8 @@ void UIconSetsPanel::BuildLayout()
 	StatusText = SetsText(WidgetTree, PanelFont, FText::GetEmpty(), 22, SetsInk);
 	StatusText->SetAutoWrapText(true);
 	SetsPlace(Window, StatusText, FVector2D(88.f, 690.f), FVector2D(550.f, 55.f), 5);
+	TokensText = SetsText(WidgetTree, PanelFont, FText::GetEmpty(), 26, SetsInk);
+	SetsPlace(Window, TokensText, FVector2D(76.f, 108.f), FVector2D(582.f, 40.f), 5);
 	Refresh();
 #if WITH_EDITOR
 	if (PreviewIconSetIndex >= 0) PreviewCatalogue(PreviewIconSetIndex);
@@ -179,6 +181,7 @@ FText UIconSetsPanel::StateLabel(const FIconSetEntry& Entry) const
 {
 	if (Entry.bUnlocked) return Entry.bEnabled ? LOCTEXT("Enabled", "Enabled") : LOCTEXT("Disabled", "Disabled");
 	if (!Entry.bForSale) return Entry.LockedReason;
+	if (GetTokens() > 0) return LOCTEXT("Redeem", "Redeem");
 	if (const UIconSetStoreSubsystem* Store = UIconSetStoreSubsystem::Get(this))
 	{
 		if (Store->IsPurchasing(Entry.Id)) return LOCTEXT("Purchasing", "Purchasing...");
@@ -285,6 +288,12 @@ void UIconSetsPanel::Refresh()
 	Scroll->SetScrollOffset(Offset);
 	UpdateDetail();
 	UpdateStatus();
+	if (TokensText)
+	{
+		const int32 Tokens = GetTokens();
+		TokensText->SetText(FText::Format(LOCTEXT("Tokens", "Icon Set Tokens: {0}"), Tokens));
+		TokensText->SetVisibility(Tokens > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 }
 
 void UIconSetsPanel::UpdateDetail()
@@ -324,7 +333,8 @@ void UIconSetsPanel::UpdateDetail()
 	}
 	MakeStateButton(Detail, Entry, Index, FVector2D(191.f, 460.f), FVector2D(400.f, 88.f), 34);
 	const FText Help = Entry.bUnlocked ? (Entry.bEnabled ? LOCTEXT("TapOff", "Tap to disable") : LOCTEXT("TapOn", "Tap to enable"))
-		: Entry.bForSale ? LOCTEXT("TapBuy", "Tap to purchase this set") : Entry.LockedReason;
+		: Entry.bForSale ? (GetTokens() > 0 ? LOCTEXT("TapRedeem", "Tap to unlock this set with a token") : LOCTEXT("TapBuy", "Tap to purchase this set"))
+		: Entry.LockedReason;
 	UTextBlock* Hint = SetsText(WidgetTree, PanelFont, Help, 21, SetsInk);
 	Hint->SetAutoWrapText(true);
 	SetsPlace(Detail, Hint, FVector2D(20.f, 557.f), FVector2D(742.f, 65.f), 5);
@@ -349,6 +359,14 @@ void UIconSetsPanel::UpdateStatus()
 	StatusText->SetColorAndOpacity(SetsInk);
 }
 
+int32 UIconSetsPanel::GetTokens() const
+{
+	// The render shows a token to redeem, so its sample set for sale shows Redeem
+	if (!PreviewEntries.IsEmpty()) return 1;
+	const UIconSetSubsystem* Sets = UIconSetSubsystem::Get(this);
+	return Sets ? Sets->GetTokens() : 0;
+}
+
 void UIconSetsPanel::ToggleSet(int32 Index)
 {
 	const TArray<FIconSetEntry> Entries = GetEntries();
@@ -356,7 +374,20 @@ void UIconSetsPanel::ToggleSet(int32 Index)
 	const FIconSetEntry& Entry = Entries[Index];
 	SelectedId = Entry.Id;
 	FText Message;
-	if (Entry.bForSale)
+	if (Entry.bForSale && GetTokens() > 0)
+	{
+		// A token unlocks it (and turns it on), in place of buying it
+		UIconSetSubsystem* Sets = UIconSetSubsystem::Get(this);
+		if (Sets && Sets->RedeemToken(Entry.Id))
+		{
+			PlaySound(AcceptSound);
+			MessageSeconds = 0.f;
+			Refresh();
+			return;
+		}
+		Message = LOCTEXT("RedeemFailed", "This set can't be redeemed right now.");
+	}
+	else if (Entry.bForSale)
 	{
 		UIconSetStoreSubsystem* Store = UIconSetStoreSubsystem::Get(this);
 		if (Store && Store->Buy(Entry.Id))
@@ -443,8 +474,24 @@ void UIconSetsPanel::Show()
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 }
 
+void UIconSetsPanel::ShowForRedeem()
+{
+	const TArray<FIconSetEntry> Entries = GetEntries();
+	if (const FIconSetEntry* ForSale = Entries.FindByPredicate([](const FIconSetEntry& E) { return E.bForSale; }))
+	{
+		SelectedId = ForSale->Id;
+	}
+	Show();
+	// The selected row in view
+	const int32 Index = Entries.IndexOfByPredicate([this](const FIconSetEntry& E) { return E.Id == SelectedId; });
+	if (Scroll && CardRows && CardRows->GetChildrenCount() > Index && Index > 0)
+	{
+		Scroll->ScrollWidgetIntoView(CardRows->GetChildAt(Index), false, EDescendantScrollDestination::Center);
+	}
+}
+
 void UIconSetsPanel::Hide() { SetVisibility(ESlateVisibility::Collapsed); }
-void UIconSetsPanel::HandleCloseClicked() { PlaySound(CancelSound); Hide(); }
+void UIconSetsPanel::HandleCloseClicked() { PlaySound(CancelSound); Hide(); OnClosed.Broadcast(); }
 void UIconSetsPanel::PlaySound(USoundBase* Sound) const
 {
 	if (Sound) UGameplayStatics::PlaySound2D(this, Sound, 1.f, 1.f, 0.f, nullptr, nullptr, true);

@@ -35,7 +35,12 @@ class HAPPINESS_API UIconSetsPanel : public UUserWidget
 public:
 	UIconSetsPanel(const FObjectInitializer& ObjectInitializer);
 	void Show();
+	/** Show, on the first set a token can unlock (the token popup's Redeem Now) */
+	void ShowForRedeem();
 	void Hide();
+
+	/** Fired when the player closes the screen */
+	FSimpleMulticastDelegate OnClosed;
 	void SelectSet(int32 Index);
 	void ToggleSet(int32 Index);
 
@@ -65,6 +70,8 @@ private:
 	void PlaySound(USoundBase* Sound) const;
 	void HandleStoreChanged();
 	void ShowMessage(const FText& Message);
+	/** Tokens to redeem: for-sale sets offer Redeem instead of Buy */
+	int32 GetTokens() const;
 	UFUNCTION() void HandleCloseClicked();
 
 	UPROPERTY() TObjectPtr<UTexture2D> PanelTexture;
@@ -76,6 +83,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> CardRows;
 	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> Detail;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusText;
+	/** "Icon Set Tokens: 2", while the player has any */
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TokensText;
 	UPROPERTY(Transient) TArray<TObjectPtr<UIconSetCardClick>> CardClicks;
 	UPROPERTY(Transient) TArray<TObjectPtr<UIconSetCardClick>> DetailClicks;
 	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> CardSets;

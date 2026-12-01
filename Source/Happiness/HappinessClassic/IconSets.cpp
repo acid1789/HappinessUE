@@ -154,7 +154,7 @@ bool UIconSetSubsystem::IsUnlocked(const FIconSetUnlock& Unlock) const
 		return false;
 	case EIconSetUnlock::Purchase:
 	{
-		if (!UIconSetStoreSubsystem::UsesStore())
+		if (!UIconSetStoreSubsystem::UsesStore() || Data.RedeemedSets.Contains(GetSetId(Unlock.IconSet)))
 		{
 			return true;
 		}
@@ -346,6 +346,111 @@ FText UIconSetSubsystem::GetSetName(const UObject* IconSet) const
 	}
 	return FText::FromString(Spaced);
 }
+
+float UIconSetSubsystem::GetTokenChance(int32 Size, int32 Difficulty, bool bMaster)
+{
+	// One in this many, by size (3x3 to 8x8) and difficulty (Easy, Normal, Hard): roughly in proportion to how long
+	// each takes to solve, so no size is a cheap one to farm
+	static const float OneIn[6][3] =
+	{
+		{ 960.f, 830.f, 700.f },	// 3x3
+		{ 300.f, 265.f, 225.f },	// 4x4
+		{ 140.f, 120.f, 100.f },	// 5x5
+		{  80.f,  70.f,  60.f },	// 6x6
+		{  50.f,  43.f,  36.f },	// 7x7
+		{  32.f,  28.f,  24.f },	// 8x8
+	};
+	const int32 Row = FMath::Clamp(Size - 3, 0, 5);
+	const int32 Column = FMath::Clamp(Difficulty, 0, 2);
+	return (bMaster ? TokenMasterBonus : 1.f) / OneIn[Row][Column];
+}
+
+bool UIconSetSubsystem::HasRedeemableSet() const
+{
+	const UIconSetUnlocks* AllUnlocks = GetUnlocks();
+	return AllUnlocks && AllUnlocks->IconSets.ContainsByPredicate([this](const FIconSetUnlock& Unlock)
+	{
+		return Unlock.Unlock == EIconSetUnlock::Purchase && Unlock.IconSet && !IsUnlocked(Unlock);
+	});
+}
+
+bool UIconSetSubsystem::RollForToken(int32 Size, int32 Difficulty, bool bMaster)
+{
+	// Nothing for a token to unlock (every set bought or redeemed; on PC they're all unlocked): none to win
+	const bool bRedeemable = HasRedeemableSet();
+	const float Chance = GetTokenChance(Size, Difficulty, bMaster);
+	const bool bWon = bForceNextToken || (bRedeemable && FMath::FRand() < Chance);
+	UE_LOG(LogTemp, Log, TEXT("Icon set token roll: %dx%d difficulty %d%s, chance 1 in %.0f, %s%s"), Size, Size, Difficulty,
+		bMaster ? TEXT(" (Master)") : TEXT(""), 1.f / Chance, bWon ? TEXT("won") : TEXT("not won"),
+		bRedeemable ? TEXT("") : TEXT(" (no set left to redeem)"));
+	bForceNextToken = false;
+	if (bWon)
+	{
+		Data.Tokens++;
+		UHappinessSaveGame::SaveCurrentSettings();
+	}
+	return bWon;
+}
+
+void UIconSetSubsystem::SetTokens(int32 Count)
+{
+	Data.Tokens = FMath::Max(0, Count);
+	UHappinessSaveGame::SaveCurrentSettings();
+}
+
+bool UIconSetSubsystem::RedeemToken(FName SetId)
+{
+	if (Data.Tokens <= 0 || SetId.IsNone() || !GetPurchaseSetIds().Contains(SetId))
+	{
+		return false;
+	}
+	const UIconSetUnlocks* AllUnlocks = GetUnlocks();
+	const FIconSetUnlock* Unlock = AllUnlocks ? AllUnlocks->IconSets.FindByPredicate([SetId](const FIconSetUnlock& Each)
+	{
+		return Each.Unlock == EIconSetUnlock::Purchase && GetSetId(Each.IconSet) == SetId;
+	}) : nullptr;
+	if (!Unlock || IsUnlocked(*Unlock))
+	{
+		return false;
+	}
+	Data.Tokens--;
+	Data.RedeemedSets.AddUnique(SetId);
+	// On once unlocked, as a bought set
+	Data.EnabledSets.AddUnique(SetId);
+	UHappinessSaveGame::SaveCurrentSettings();
+	Refresh();
+	OnEnabledChanged.Broadcast();
+	return true;
+}
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorldAndArgs GIconSetTokensCommand(
+	TEXT("Happiness.IconSets.Tokens"),
+	TEXT("Happiness.IconSets.Tokens <count>: set how many icon set tokens the player has (saved). Dev builds only."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (UIconSetSubsystem* IconSets = UIconSetSubsystem::Get(World))
+		{
+			if (Args.Num() > 0)
+			{
+				IconSets->SetTokens(FCString::Atoi(*Args[0]));
+			}
+			UE_LOG(LogTemp, Display, TEXT("Icon set tokens: %d"), IconSets->GetTokens());
+		}
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs GIconSetForceTokenCommand(
+	TEXT("Happiness.IconSets.ForceToken"),
+	TEXT("Happiness.IconSets.ForceToken [0|1]: the next solved puzzle wins an icon set token (default 1). Dev builds only."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (UIconSetSubsystem* IconSets = UIconSetSubsystem::Get(World))
+		{
+			IconSets->bForceNextToken = Args.Num() == 0 || FCString::Atoi(*Args[0]) != 0;
+			UE_LOG(LogTemp, Display, TEXT("Icon set token on the next solve: %s"), IconSets->bForceNextToken ? TEXT("yes") : TEXT("no"));
+		}
+	}));
+#endif
 
 void UIconSetSubsystem::SetBorrowedSets(const TArray<FName>& Ids)
 {

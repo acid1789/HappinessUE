@@ -76,6 +76,13 @@ private:
 	void SetTotalExp(int32 Shown, bool bAlsoGained);
 	void PlaySound(USoundBase* Sound) const;
 
+	/**
+	 * The Blueprint enables its buttons (Main Menu first) once the level bar has taken the experience: then the score
+	 * is tallied, and a solved puzzle may win an icon set token (UIconSetTokenPopup). Armed while they're disabled.
+	 */
+	void WatchForTokenRoll();
+	bool bTokenRollArmed = false;
+
 	EBonusState State = EBonusState::None;
 	int32 Multiplier = 1;
 	int32 BaseTotal = 0;

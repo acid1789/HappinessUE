@@ -1,4 +1,5 @@
 #include "UI/CampaignEndScreenWidget.h"
+#include "UI/IconSetTokenPopup.h"
 #include "HappinessClassic/CampaignTree.h"
 #include "HappinessClassic/Puzzle.h"
 #include "UI/LessonProgressTicks.h"
@@ -255,6 +256,8 @@ void UCampaignEndScreenWidget::Show(UPuzzle* Puzzle, float PuzzleSeconds)
 	}
 
 	Result = Campaign->FinishLessonPuzzle(Puzzle);
+	TokenSize = Puzzle->m_iSize;
+	TokenDifficulty = Puzzle->m_iDifficulty;
 
 	// Scored the same as Free Play: par from the rating and the player's pace, experience and a time bonus
 	Score = UFreePlaySubsystem::FinishFreePlayPuzzle(this, Puzzle, PuzzleSeconds);
@@ -503,6 +506,12 @@ void UCampaignEndScreenWidget::Finish()
 		NextPuzzleText->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 	SetButtonsEnabled(true);
+
+	// The score is tallied: a solved puzzle may win an icon set token, shown over this screen
+	if (Result.bSolved)
+	{
+		UIconSetTokenPopup::Offer(this, TokenSize, TokenDifficulty, Result.bMaster);
+	}
 }
 
 void UCampaignEndScreenWidget::ShowUnlock()

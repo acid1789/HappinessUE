@@ -127,6 +127,21 @@ Ads, `Ads/AdRemoval.h`). The Remove Ads Restore Purchases also restores the sets
 Manager rule in `DefaultGame.ini`), so the sets it lists ship. Its `SetNames` (by set Id) are the names the icon sets
 screen shows; a set without one shows its Id spaced out.
 
+**Icon set tokens** are a rare reward for solving a puzzle: one token unlocks one Purchase set for free. Each end
+screen rolls once its score is tallied (Lessons and Campaign in their `Finish`; Free Play and Daily, whose tally is
+`WBP_EndScreen`'s Blueprint, when `UFreePlayEndScreenWidget::WatchForTokenRoll` sees Button_MainMenu enabled), only
+for a solved board: `UIconSetSubsystem::RollForToken`, chance `GetTokenChance(Size, Difficulty, bMaster)`, a table by size
+and difficulty from 1 in 960 (3x3 Easy) to 1 in 24 (8x8 Hard), times `TokenMasterBonus` (1.4) for a Master Mode stage
+(set for about 500 hours to unlock every store set).
+No roll while every Purchase set is already unlocked (`HasRedeemableSet`; on PC they all are). A token won is saved
+at once (`FIconSetSaveData::Tokens`) and `UI/IconSetTokenPopup` (made in code, added to the viewport at Z 200, with
+its own fireworks) opens over the end screen: Redeem Later closes it; Redeem Now opens the icon sets screen over the
+end screen (Z 210, no interstitial) on the first set for sale (`UIconSetsPanel::ShowForRedeem`), and closing it goes
+back to the end screen (`OnClosed`). With tokens, the icon sets screen shows "Icon Set Tokens: N" above the list and a
+set for sale offers Redeem instead of Buy: `UIconSetSubsystem::RedeemToken` unlocks it (`RedeemedSets`, counted by
+`IsUnlocked` like a store purchase), turns it on and takes a token. Test on PC: `Happiness.IconSets.SimulateStore 1`,
+`Happiness.IconSets.ForceToken` (the next solve wins one), `Happiness.IconSets.Tokens <n>`.
+
 The player can turn unlocked sets off on the icon sets screen (`UI/IconSetsPanel`, from the player info), down to
 `UIconSetSubsystem::MinEnabledSets` (8, the biggest puzzle's rows). The sets turned off (their Ids) are saved in
 `FIconSetSaveData` (`UHappinessSaveGame::IconSetChoices`; not `IconSets`, which is SG_Happiness's own variable). The player collection keeps every unlocked set, on or off, so a
