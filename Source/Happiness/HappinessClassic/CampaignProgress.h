@@ -315,6 +315,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Campaign")
 	float GetLessonPlaySeconds(ECampaignLesson Lesson) const;
 
+	/** All lesson time in the requested track; Campaign includes Master Mode. */
+	double GetTotalPlaySeconds(ECampaignMode Mode) const;
+
 	/** The stage that currently earns points, or the final once all points are earned */
 	UFUNCTION(BlueprintPure, Category = "Campaign")
 	int32 GetCurrentStage(ECampaignLesson Lesson) const;
@@ -565,7 +568,7 @@ private:
 	FLessonProgress& GetMutableProgress(ECampaignLesson Lesson);
 	void Save();
 
-	/** Adds the frame's time to the session lesson's PlaySeconds while its puzzle is being played */
+	/** Counts active puzzle time in its mode (Lessons, Campaign, Daily or Free Play). */
 	bool TickPlayTime(float DeltaTime);
 	FTSTicker::FDelegateHandle PlayTimeTicker;
 

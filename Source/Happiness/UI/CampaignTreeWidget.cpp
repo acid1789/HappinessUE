@@ -769,6 +769,33 @@ void UCampaignTreeWidget::RebuildTree()
 	if (!LessonSerifFont)
 		LessonSerifFont =
 			LoadObject<UFont>(nullptr, TEXT("/Game/Happiness/UI/Fonts/LessonsSerif_Font.LessonsSerif_Font"));
+	if (!TotalPlayTime)
+	{
+		if (UCanvasPanel* RootCanvas = Cast<UCanvasPanel>(GetRootWidget()))
+		{
+			UBorder* TimePlaque = WidgetTree->ConstructWidget<UBorder>();
+			FSlateBrush TimeBrush;
+			TimeBrush.SetResourceObject(StatusPlaqueTexture);
+			TimeBrush.DrawAs = ESlateBrushDrawType::Image;
+			TimeBrush.SetUVRegion(FBox2f(FVector2f(.01957f, .24590f), FVector2f(.98089f, .73634f)));
+			TimePlaque->SetBrush(TimeBrush);
+			TimePlaque->SetPadding(FMargin(52.f, 2.f));
+			TimePlaque->SetVerticalAlignment(VAlign_Center);
+			TimePlaque->SetVisibility(ESlateVisibility::HitTestInvisible);
+			UCanvasPanelSlot* TimeSlot = RootCanvas->AddChildToCanvas(TimePlaque);
+			TimeSlot->SetAnchors(FAnchors(1.f, 1.f));
+			TimeSlot->SetAlignment(FVector2D(1.f, 1.f));
+			TimeSlot->SetPosition(FVector2D(-32.f, -24.f));
+			TimeSlot->SetSize(FVector2D(500.f, 54.f));
+			TimeSlot->SetZOrder(1);
+			TotalPlayTime = WidgetTree->ConstructWidget<UTextBlock>();
+			TotalPlayTime->SetFont(FSlateFontInfo(LessonSerifFont, 24));
+			TotalPlayTime->SetColorAndOpacity(FLinearColor(.17f, .085f, .035f));
+			TotalPlayTime->SetJustification(ETextJustify::Center);
+			TimePlaque->AddChild(TotalPlayTime);
+		}
+	}
+	RefreshPlayTime();
 	TreeCanvas->ClearChildren();
 	NodeButtons.Reset();
 	NodeClicks.Reset();
@@ -1029,8 +1056,28 @@ void UCampaignTreeWidget::RefreshNodeStates()
 	RefreshOverallStatus();
 }
 
+void UCampaignTreeWidget::RefreshPlayTime()
+{
+	bool bCampaign = UCampaignSubsystem::GetMode() == ECampaignMode::Campaign;
+#if WITH_EDITORONLY_DATA
+	if (PreviewTreeMode >= 0) bCampaign = PreviewTreeMode == 1;
+#endif
+	const UCampaignSubsystem* Campaign = UCampaignSubsystem::Get(this);
+	const int64 Seconds = Campaign ? FMath::FloorToInt64(Campaign->GetTotalPlaySeconds(
+		bCampaign ? ECampaignMode::Campaign : ECampaignMode::Lessons)) : 0;
+	if (TotalPlayTime && (Seconds != LastPlaySeconds || bCampaign != bLastTimeCampaign))
+	{
+		LastPlaySeconds = Seconds;
+		bLastTimeCampaign = bCampaign;
+		TotalPlayTime->SetText(FText::Format(bCampaign ? NSLOCTEXT("Lessons", "CampaignPlayTime", "Campaign Time: {0}")
+			: NSLOCTEXT("Lessons", "LessonPlayTime", "Lesson Time: {0}"),
+			FText::FromString(FString::Printf(TEXT("%02lld:%02lld:%02lld"), Seconds / 3600, Seconds / 60 % 60, Seconds % 60))));
+	}
+}
+
 void UCampaignTreeWidget::RefreshOverallStatus()
 {
+	RefreshPlayTime();
 	// Progress, not position: the groups whose every lesson shows completed (a celebrated one once its check appears)
 	const TArray<TArray<ECampaignLesson>>& Columns = UCampaignTree::GetColumns();
 	int32 Completed = 0;

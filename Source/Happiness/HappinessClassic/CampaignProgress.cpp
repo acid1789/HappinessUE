@@ -373,6 +373,17 @@ int32 UCampaignSubsystem::GetLessonPoints(ECampaignLesson Lesson) const
 	return GetLessonProgress(Lesson).Points;
 }
 
+double UCampaignSubsystem::GetTotalPlaySeconds(ECampaignMode Mode) const
+{
+	const auto& ProgressByLesson = Mode == ECampaignMode::Lessons ? Data.Lessons : Data.CampaignLessons;
+	double Total = 0.0;
+	for (const auto& Entry : ProgressByLesson)
+	{
+		Total += FMath::Max(Entry.Value.PlaySeconds, 0.f);
+	}
+	return Total;
+}
+
 float UCampaignSubsystem::GetLessonPlaySeconds(ECampaignLesson Lesson) const
 {
 	return GetLessonProgress(Lesson).PlaySeconds;
@@ -1146,7 +1157,10 @@ bool UCampaignSubsystem::TickPlayTime(float DeltaTime)
 	// The session puzzle is being played while PC_Happiness holds it (HappinessPuzzle: set when it starts or resumes,
 	// cleared on leaving it) and the puzzle screen's pause menu is closed. Solving it closes it (bPuzzleOpen).
 	// The time goes to disk with the next save, which every move makes.
-	if (!Data.bInSession || !Data.bPuzzleOpen)
+	const UPuzzleSlotSubsystem* Slots = UPuzzleSlotSubsystem::Get(this);
+	const EPuzzleSlot PlayingSlot = Slots ? Slots->GetPlayingSlot() : EPuzzleSlot::None;
+	const bool bLesson = PlayingSlot == EPuzzleSlot::Lessons || PlayingSlot == EPuzzleSlot::Campaign;
+	if (PlayingSlot == EPuzzleSlot::None || (bLesson && (!Data.bInSession || !Data.bPuzzleOpen)))
 	{
 		return true;
 	}
@@ -1164,8 +1178,25 @@ bool UCampaignSubsystem::TickPlayTime(float DeltaTime)
 	{
 		return true;
 	}
-	// A long frame (back from the background, a hitch) counts as one normal frame at most
-	GetMutableProgress(Data.SessionLesson).PlaySeconds += FMath::Min(DeltaTime, 0.25f);
+	UPuzzle* Puzzle = Cast<UPuzzle>(PuzzleProperty->GetObjectPropertyValue_InContainer(PC));
+	if (!Puzzle || Puzzle->IsCompleted())
+	{
+		return true;
+	}
+	// A long frame (back from the background, a hitch) counts as one normal frame at most.
+	const float Seconds = FMath::Clamp(DeltaTime, 0.f, 0.25f);
+	if (bLesson)
+	{
+		GetMutableProgress(Data.SessionLesson).PlaySeconds += Seconds;
+	}
+	else if (PlayingSlot == EPuzzleSlot::Daily)
+	{
+		if (UDailySubsystem* Daily = UDailySubsystem::GetInstance()) Daily->AddPlaySeconds(Seconds);
+	}
+	else if (PlayingSlot == EPuzzleSlot::FreePlay)
+	{
+		if (UFreePlaySubsystem* FreePlay = UFreePlaySubsystem::GetInstance()) FreePlay->AddPlaySeconds(Seconds);
+	}
 	return true;
 }
 

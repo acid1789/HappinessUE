@@ -13,6 +13,10 @@ struct FFreePlaySaveData
 {
 	GENERATED_BODY()
 
+	/** Total active puzzle time, excluding pauses and completed boards. */
+	UPROPERTY(SaveGame)
+	double PlaySeconds = 0.0;
+
 	/** Clue types the player turned off; everything else is included, so new clue types start on */
 	UPROPERTY(SaveGame)
 	TArray<ECampaignLesson> ExcludedClues;
@@ -165,6 +169,9 @@ public:
 	static UFreePlaySubsystem* GetInstance() { return Instance.Get(); }
 
 	const FFreePlaySaveData& GetSaveData() const { return Data; }
+
+	double GetTotalPlaySeconds() const { return Data.PlaySeconds; }
+	void AddPlaySeconds(float Seconds) { Data.PlaySeconds += FMath::Max(Seconds, 0.f); }
 
 	/** The puzzle GetLastFreePlayScore is for, while it's still around */
 	UPuzzle* GetLastScoredPuzzle() const { return LastScoredPuzzle.Get(); }

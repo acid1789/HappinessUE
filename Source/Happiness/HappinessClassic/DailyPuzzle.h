@@ -13,6 +13,10 @@ struct FDailySaveData
 {
 	GENERATED_BODY()
 
+	/** Total active puzzle time, excluding pauses and completed boards. */
+	UPROPERTY(SaveGame)
+	double PlaySeconds = 0.0;
+
 	/** Date (YYYYMMDD) of the latest daily puzzle solved; 0 = none yet */
 	UPROPERTY(SaveGame)
 	int32 LastSolvedDate = 0;
@@ -201,6 +205,9 @@ public:
 	static UDailySubsystem* GetInstance() { return Instance.Get(); }
 
 	const FDailySaveData& GetSaveData() const { return Data; }
+
+	double GetTotalPlaySeconds() const { return Data.PlaySeconds; }
+	void AddPlaySeconds(float Seconds) { Data.PlaySeconds += FMath::Max(Seconds, 0.f); }
 
 private:
 	void Save();
