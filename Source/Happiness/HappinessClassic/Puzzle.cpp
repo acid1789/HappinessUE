@@ -499,6 +499,11 @@ void UPuzzle::AnalyzeAllClues()
 
 void UPuzzle::Reset()
 {
+	if (m_SolverRevisions)
+	{
+		for (int i = 0; i < m_iSize * (m_iSize + 1); i++)
+			++m_SolverRevisions[i];
+	}
 	for (FPuzzleRow& Row : m_Rows)
 	{
 		Row.Reset();
@@ -632,6 +637,7 @@ void UPuzzle::SetFinalIconWithClue(UClue* TheClue, int Row, int Col, int Icon)
 			TheClue->m_iUseCount += 5;
 
 		m_Rows[Row].m_Cells[Col].m_iFinalIcon = Icon;
+		MarkSolverChange(Row, Icon);
 		if (m_bRecordingCollateral)
 			m_CollateralChanges.Add({ true, Row, Col, Icon, m_CollateralStep });
 
@@ -701,6 +707,7 @@ void UPuzzle::EliminateIconWithClue(UClue* TheClue, int Row, int Col, int Icon)
 			TheClue->m_iUseCount++;
 
 		Cell.m_bValues[Icon] = false;
+		MarkSolverChange(Row, Icon);
 		if (m_bRecordingCollateral)
 			m_CollateralChanges.Add({ false, Row, Col, Icon, m_CollateralStep });
 
@@ -1145,6 +1152,37 @@ void UPuzzle::SortCluesByLesson(TArray<UClue*>& Clues)
 
 bool UPuzzle::IsSolvableWith(const TArray<UClue*>& SortedClues)
 {
+	struct FClueRevisions
+	{
+		int Indices[3] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+		uint32 Last[3] = { MAX_uint32, MAX_uint32, MAX_uint32 };
+	};
+	TArray<uint32, TInlineAllocator<272>> Revisions;
+	TArray<FClueRevisions, TInlineAllocator<256>> ClueRevisions;
+	if (bUseClueDirtyTracking)
+	{
+		Revisions.SetNumZeroed(m_iSize * (m_iSize + 1));
+		ClueRevisions.SetNum(SortedClues.Num());
+		for (int i = 0; i < SortedClues.Num(); i++)
+		{
+			const UClue* C = SortedClues[i];
+			if (C->m_Type != eClueType::Vertical && C->m_Type != eClueType::Horizontal)
+				continue;
+
+			int Rows[3] = { C->m_iRow, C->m_iRow2, C->m_iRow3 };
+			int Icons[3] = { m_iSize, m_iSize, m_iSize };
+			// Constraint analyzers read only their slots' candidates and placements. Legacy analyzers can
+			// inspect other placements in these rows, so conservatively invalidate on any row change.
+			if (C->IsConstraintClue())
+				C->GetSlots(*this, Rows, Icons);
+			for (int Slot = 0; Slot < 3; Slot++)
+			{
+				if (Rows[Slot] >= 0 && Rows[Slot] < m_iSize)
+					ClueRevisions[i].Indices[Slot] = Rows[Slot] * (m_iSize + 1) + Icons[Slot];
+			}
+		}
+	}
+	TGuardValue<uint32*> TrackRevisions(m_SolverRevisions, bUseClueDirtyTracking ? Revisions.GetData() : nullptr);
 	for (FPuzzleRow& Row : m_Rows)
 		Row.Reset();
 
@@ -1165,10 +1203,32 @@ bool UPuzzle::IsSolvableWith(const TArray<UClue*>& SortedClues)
 		for (UClue* C : SortedClues)
 			UseBefore += C->m_iUseCount;
 
-		for (UClue* C : SortedClues)
+		for (int i = 0; i < SortedClues.Num(); i++)
 		{
-			if (C->m_Type == eClueType::Vertical || C->m_Type == eClueType::Horizontal)
-				C->Analyze(*this);
+			UClue* C = SortedClues[i];
+			if (C->m_Type != eClueType::Vertical && C->m_Type != eClueType::Horizontal)
+				continue;
+			if (bUseClueDirtyTracking)
+			{
+				FClueRevisions& Cached = ClueRevisions[i];
+				bool bDirty = false;
+				for (int Slot = 0; Slot < 3; Slot++)
+				{
+					const int Index = Cached.Indices[Slot];
+					if (Index != INDEX_NONE && Cached.Last[Slot] != Revisions[Index])
+						bDirty = true;
+				}
+				if (!bDirty)
+					continue;
+				// Capture before Analyze: deductions made by this clue must keep it dirty for the next pass.
+				for (int Slot = 0; Slot < 3; Slot++)
+				{
+					const int Index = Cached.Indices[Slot];
+					if (Index != INDEX_NONE)
+						Cached.Last[Slot] = Revisions[Index];
+				}
+			}
+			C->Analyze(*this);
 		}
 
 		int UseAfter = 0;

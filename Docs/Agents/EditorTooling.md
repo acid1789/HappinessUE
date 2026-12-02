@@ -238,6 +238,12 @@ Tools/hint_audit.sh [-auditseeds=N]                           # hint audit page:
 Tools/puzzle.sh -seeds=1-50 -size=6 -only=NextTo,Span | -exclude=Chain   # free play clue selection
 ```
 
+Generation's solvability checks skip clues whose inputs have not changed. Constraint clues track row/icon revisions;
+legacy analyzers conservatively track entire rows. Revisions are local to each solve, and captured before evaluation
+so a clue's own deductions keep it dirty. Add `-nodirtyclues` to use the original full-scan solver. Compare seeded
+`-mode=show` outputs with/without that flag when changing this optimization; solutions, ordered clues and solve
+results must match (timings will differ).
+
 Each puzzle is solved twice (full clue analysis, and hint by hint with every hint checked against the
 solution). A healthy run shows `hintFail=0 withErrors=0`; with `-explain`, the `EXPLAIN` line should report 0
 unexplained hints. Difficulty: 0 easy, 1 normal, 2 hard. Sizes 3–8.

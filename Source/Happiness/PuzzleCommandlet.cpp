@@ -850,6 +850,7 @@ int32 UPuzzleCommandlet::Main(const FString& Params)
 
 		TStrongObjectPtr<UPuzzle> Puzzle(NewObject<UPuzzle>(GetTransientPackage()));
 		UPuzzle& P = *Puzzle;
+		P.bUseClueDirtyTracking = !FParse::Param(Cmd, TEXT("nodirtyclues"));
 
 		double T0 = FPlatformTime::Seconds();
 		if (bCampaign)

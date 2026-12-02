@@ -187,6 +187,9 @@ public:
 	UPROPERTY(BlueprintReadOnly)
 	int32 m_LessonHintsUsed = 0;
 
+	// Testing: the Puzzle commandlet's -nodirtyclues compares generation with the original full-scan solver.
+	bool bUseClueDirtyTracking = true;
+
 	FRandomStream m_Rand;
 
 public:
@@ -400,6 +403,17 @@ private:
 	void AnalyzeAllClues();
 
 	void OptimizeClues();
+
+	// Only active inside IsSolvableWith: per-row/icon revisions, followed by a whole-row revision.
+	uint32* m_SolverRevisions = nullptr;
+	void MarkSolverChange(int Row, int Icon)
+	{
+		if (m_SolverRevisions)
+		{
+			++m_SolverRevisions[Row * (m_iSize + 1) + Icon];
+			++m_SolverRevisions[Row * (m_iSize + 1) + m_iSize];
+		}
+	}
 
 	// Sort clues easiest campaign lesson first
 	static void SortCluesByLesson(TArray<UClue*>& Clues);
