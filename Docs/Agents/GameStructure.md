@@ -180,7 +180,7 @@ in `DefaultGame.ini`), using the engine's local notifications (`UBlueprintPlatfo
 on coming back to the foreground and on `UDailySubsystem::OnChanged`, so a solved day gets no reminder and reminders
 stop a week after the app was last opened. The first one says "Keep your N-day streak going!" while the streak is
 still going. With a streak of 8+ days (`EveningMinStreak`) it also schedules an evening reminder at
-20:00 (`EveningHour`) on the next day not yet solved; solving that day reschedules and drops it. Permission is asked once, after the first daily solve (`bAskedPermission` in GameUserSettings): iOS asks
+20:00 (`EveningHour`) on the next day not yet solved; solving that day reschedules and drops it. Permission is asked once, on the first game launch (`bAskedPermission` in GameUserSettings): iOS asks
 itself (alerts and sound, no push); Android 13+ asks for `POST_NOTIFICATIONS` through
 `AndroidThunkJava_Happiness_RequestNotifications` in `Happiness_UPL.xml`, which also declares the permission.
 `bRestoreNotificationsOnReboot` brings Android's back after a restart.

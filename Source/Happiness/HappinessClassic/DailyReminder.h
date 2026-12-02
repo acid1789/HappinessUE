@@ -11,7 +11,7 @@
  * solved gets none, and the first reminder mentions the streak while it is still going. With a streak of at least
  * EveningMinStreak days, a second reminder at EveningHour on the next day not yet solved; solving cancels it.
  *
- * Permission: asked for once, after the first daily solve (iOS always asks; Android 13+ asks for POST_NOTIFICATIONS,
+ * Permission: asked for once, when the game is first opened (iOS always asks; Android 13+ asks for POST_NOTIFICATIONS,
  * declared in Happiness_UPL.xml). Players turn reminders off in the phone's settings. Android and iOS only.
  *
  * Tapping a reminder while the game is open in the background brings it back on the main menu (the mode screen), so
@@ -65,7 +65,7 @@ private:
 	static bool TakeNotificationTap();
 	/** Back to the main menu: the game level again, as at a start */
 	void ReturnToMainMenu();
-	/** Ask for permission to notify, the first time today's daily is solved */
+	/** Ask for permission to notify once, starting on the first game launch */
 	void RequestPermissionOnce();
 	/** Remove reminders already shown and the app icon's badge (iOS) */
 	void ClearShown();
