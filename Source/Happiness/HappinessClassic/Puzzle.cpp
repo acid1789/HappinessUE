@@ -18,6 +18,7 @@ void UPuzzle::Init(int Seed, int Size, int Difficulty)
 	m_iSize = Size;
 	m_iDifficulty = Difficulty;
 	m_bCampaign = false;
+	bStatsSolveRecorded = false;
 	m_Rating = -1.f;
 	m_HintsUsed = m_LessonHintsUsed = 0;
 
@@ -39,6 +40,7 @@ bool UPuzzle::InitCampaign(int Seed, int Size, int Difficulty, ECampaignLesson L
 	m_iSize = Size;
 	m_iDifficulty = Difficulty;
 	m_bCampaign = true;
+	bStatsSolveRecorded = false;
 	m_HintsUsed = m_LessonHintsUsed = 0;
 	m_CampaignLesson = Lesson;
 	m_bCampaignAllClues = bAllClueTypes;
@@ -493,6 +495,7 @@ void UPuzzle::Reset()
 
 	ApplyAllGiven();
 
+	bStatsSolveRecorded = false;
 	// Restarting the puzzle starts over without hints
 	m_HintsUsed = m_LessonHintsUsed = 0;
 }
@@ -500,7 +503,9 @@ void UPuzzle::Reset()
 void UPuzzle::ResetBoard()
 {
 	const int32 HintsUsed = m_HintsUsed, LessonHintsUsed = m_LessonHintsUsed;
+	const bool WasStatsRecorded = bStatsSolveRecorded;
 	Reset();
+	bStatsSolveRecorded = WasStatsRecorded;
 	m_HintsUsed = HintsUsed;
 	m_LessonHintsUsed = LessonHintsUsed;
 }

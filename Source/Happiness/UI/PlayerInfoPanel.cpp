@@ -1,4 +1,6 @@
 #include "UI/PlayerInfoPanel.h"
+#include "UI/StatsPanel.h"
+#include "HappinessClassic/PlayerStats.h"
 #include "HappinessClassic/SaveTransfer.h"
 #include "SaveFileDialog.h"
 #include "UI/ConfirmDialogWidget.h"
@@ -177,11 +179,13 @@ void UPlayerInfoPanel::BuildLayout()
 		Button->SetStyle(Style);
 		Button->SetCursor(EMouseCursor::Hand);
 		Button->AddChild(MakeText(Label, 25, InfoInk));
-		Place(Button, FVector2D(X, 620.f), FVector2D(340.f, 56.f))->SetZOrder(4);
+		Place(Button, FVector2D(X, 620.f), FVector2D(240.f, 56.f))->SetZOrder(4);
 		return Button;
 	};
-	ImportButton = MakeTransferButton(TEXT("ImportSave"), LOCTEXT("ImportSave", "Import Save"), 130.f);
-	ExportButton = MakeTransferButton(TEXT("ExportSave"), LOCTEXT("ExportSave", "Export Save"), 530.f);
+	ImportButton = MakeTransferButton(TEXT("ImportSave"), LOCTEXT("ImportSave", "Import Save"), 100.f);
+	ExportButton = MakeTransferButton(TEXT("ExportSave"), LOCTEXT("ExportSave", "Export Save"), 380.f);
+	UButton* StatsButton = MakeTransferButton(TEXT("StatsButton"), LOCTEXT("Stats", "Stats"), 660.f);
+	StatsButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleStatsClicked);
 	ImportButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleImportClicked);
 	ExportButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleExportClicked);
 	TransferMessage = MakeText(FText::GetEmpty(), 20, InfoInk);
@@ -230,14 +234,7 @@ UButton* UPlayerInfoPanel::MakeCloseButton(UWidgetTree& Tree, FName Name)
 void UPlayerInfoPanel::Refresh()
 {
 	const UCampaignSubsystem* Campaign = UCampaignSubsystem::Get(this);
-	const UIconSetSubsystem* IconSets = UIconSetSubsystem::Get(this);
-	float Completion = IconSets ? .10f * IconSets->GetCompletionFraction() : 0.f;
-	if (Campaign)
-	{
-		Completion += .10f * Campaign->GetCompletionFraction(ECampaignMode::Lessons)
-			+ .50f * Campaign->GetCompletionFraction(ECampaignMode::Campaign)
-			+ .30f * Campaign->GetCompletionFraction(ECampaignMode::Campaign, true);
-	}
+	const float Completion = UPlayerStatsSubsystem::GetCompletion(this).Overall();
 	if (CompletionText)
 	{
 		FNumberFormattingOptions Format;
@@ -332,6 +329,12 @@ void UPlayerInfoPanel::HandleIconSetsClicked()
 		IconSets->OnClosed.AddUObject(this, &UPlayerInfoPanel::Refresh);
 		IconSets->Show();
 	}
+}
+
+void UPlayerInfoPanel::HandleStatsClicked()
+{
+	PlaySound(AcceptSound);
+	if (UStatsPanel* Stats = Cast<UStatsPanel>(OpenScreen(StatsWidget, UStatsPanel::StaticClass()))) Stats->Show();
 }
 
 void UPlayerInfoPanel::ShowTransferMessage(const FString& Message)

@@ -9,6 +9,8 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "HappinessClassic/HappinessSaveGame.h"
+#include "HappinessClassic/PlayerStats.h"
+#include "Misc/App.h"
 #include "TimerManager.h"
 
 #if PLATFORM_ANDROID || PLATFORM_IOS
@@ -281,7 +283,14 @@ void UAdsSubsystem::ShowInterstitialThen(FSimpleDelegate Action)
 		UAdMobCPPLibrary::ShowInterstitial(true, true,
 			FOnInterstitialStartedNative::CreateLambda([WeakThis]()
 			{
-				OnGameThread([WeakThis]() { if (WeakThis.IsValid()) { WeakThis->bStarted = true; } });
+				OnGameThread([WeakThis]()
+				{
+					if (WeakThis.IsValid() && WeakThis->bShowing && !WeakThis->bStarted)
+					{
+						WeakThis->bStarted = true;
+						if (UPlayerStatsSubsystem* Stats = UPlayerStatsSubsystem::Get(WeakThis.Get())) Stats->RecordInterstitial();
+					}
+				});
 			}),
 			FOnInterstitialCompletedNative::CreateLambda(Finish),
 			FOnInterstitialShowFailedNative::CreateLambda([Finish](EAdErrorCode, const FString& Message)
@@ -429,7 +438,14 @@ void UAdsSubsystem::RequestBanner(const FVector2D& ViewportPixel)
 #endif
 	// The plugin sets the top margin to minus OffsetY for the top gravities
 	TWeakObjectPtr<UAdsSubsystem> WeakThis(this);
-	UAdMobCPPLibrary::ShowBanner(EBannerGravity::TopLeft, Offset.X, -Offset.Y, FOnBannerShownNative(),
+	UAdMobCPPLibrary::ShowBanner(EBannerGravity::TopLeft, Offset.X, -Offset.Y,
+		FOnBannerShownNative::CreateLambda([WeakThis]()
+		{
+			OnGameThread([WeakThis]()
+			{
+				if (WeakThis.IsValid() && WeakThis->bBannerShown) WeakThis->bBannerVisible = true;
+			});
+		}),
 		FOnBannerShowFailedNative::CreateLambda([WeakThis](EAdErrorCode, const FString& Message)
 		{
 			UE_LOG(LogHappinessAds, Warning, TEXT("Ads: banner failed to show: %s"), *Message);
@@ -438,6 +454,7 @@ void UAdsSubsystem::RequestBanner(const FVector2D& ViewportPixel)
 				if (WeakThis.IsValid())
 				{
 					WeakThis->bBannerShown = false;
+					WeakThis->bBannerVisible = false;
 					WeakThis->bBannerReady = false;
 				}
 			});
@@ -452,6 +469,8 @@ void UAdsSubsystem::HideBanner()
 		return;
 	}
 	bBannerShown = false;
+	bBannerVisible = false;
+	if (UPlayerStatsSubsystem* Stats = UPlayerStatsSubsystem::Get(this)) Stats->Flush();
 	BannerShownAt = FIntPoint(-1, -1);
 #if HAPPINESS_WITH_ADS
 	UAdMobCPPLibrary::HideBanner();
@@ -465,6 +484,8 @@ bool UAdsSubsystem::Tick(float DeltaTime)
 	{
 		HideBanner();
 	}
+	if (bBannerVisible && !bShowing && FApp::HasFocus())
+		if (UPlayerStatsSubsystem* Stats = UPlayerStatsSubsystem::Get(this)) Stats->AddBannerSeconds(DeltaTime);
 	return true;
 }
 

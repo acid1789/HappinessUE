@@ -3,6 +3,7 @@
 #include "DailyPuzzle.h"
 #include "HappinessSaveGame.h"
 #include "Puzzle.h"
+#include "PlayerStats.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -173,6 +174,7 @@ FFreePlayScore UFreePlaySubsystem::FinishFreePlayPuzzle(const UObject* WorldCont
 
 	if (Score.bSolved)
 	{
+		if (UPlayerStatsSubsystem* Stats = UPlayerStatsSubsystem::Get(WorldContextObject)) Stats->RecordPuzzle(Puzzle);
 		Score.BaseExp = FMath::RoundToInt(Score.Rating * ExpPerRatingPoint);
 
 		// Nothing at par, a quarter of the maximum at two thirds of it, the maximum at half of it or better

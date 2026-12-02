@@ -181,6 +181,9 @@ public:
 	UPROPERTY(BlueprintReadOnly)
 	int32 m_HintsUsed = 0;
 
+	/** Runtime guard: multiple end-screen score requests count one solve. */
+	bool bStatsSolveRecorded = false;
+
 	UPROPERTY(BlueprintReadOnly)
 	int32 m_LessonHintsUsed = 0;
 

@@ -50,7 +50,10 @@ namespace
 	{
 		if (Save.DataVersion != UHappinessSaveGame::CurrentDataVersion ||
 			Save.Campaign.Mode > ECampaignMode::Campaign || Save.FreePlay.PlaySeconds < 0 || Save.Daily.PlaySeconds < 0 ||
-			Save.IconSetChoices.Tokens < 0 || Save.Daily.Streak < 0 || Save.Daily.BestStreak < 0 || Save.Daily.SaverDays < 0)
+			Save.IconSetChoices.Tokens < 0 || Save.Daily.Streak < 0 || Save.Daily.BestStreak < 0 || Save.Daily.SaverDays < 0 ||
+			Save.Statistics.Version < 0 || Save.Statistics.Version > 1 || Save.Statistics.PuzzlesCompleted < 0 ||
+			Save.Statistics.TokensCollected < 0 || Save.Statistics.InterstitialsViewed < 0 ||
+			!FMath::IsFinite(Save.Statistics.BannerSeconds) || Save.Statistics.BannerSeconds < 0)
 			return false;
 		for (const TCHAR* Name : {TEXT("Level"), TEXT("Experience")})
 			if (const FIntProperty* Property = FindFProperty<FIntProperty>(Save.GetClass(), Name))
@@ -118,6 +121,8 @@ namespace
 				FProperty* Property = *It;
 				if (Property->HasAnyPropertyFlags(CPF_Transient | CPF_Deprecated)) continue;
 				const TSharedPtr<FJsonValue> Field = Object->TryGetField(Property->GetName());
+				// Statistics was added after the first portable backup format; missing history defaults safely.
+				if (!Field && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UHappinessSaveGame, Statistics)) continue;
 				if (!Field || !FJsonObjectConverter::JsonValueToUProperty(Field, Property,
 					Property->ContainerPtrToValuePtr<void>(Save.Get()), 0, CPF_Transient | CPF_Deprecated))
 				{
@@ -257,6 +262,7 @@ bool FSaveTransfer::ImportJson(const FString& Json, FString& Error)
 {
 	FTransferSaves Saves;
 	if (!TransferParse(Json, Saves, Error)) return false;
+	Saves[0]->Statistics.Upgrade(Saves[0]->FreePlay, Saves[0]->IconSetChoices);
 	// Ads removal and purchased saver inventory come from this installation/store, never an editable backup.
 	if (const UAdsSubsystem* Ads = UAdsSubsystem::GetInstance()) Saves[0]->bAdsDisabled = Ads->GetAdsDisabledSaveData();
 	if (const UDailySubsystem* Daily = UDailySubsystem::GetInstance())
@@ -304,6 +310,7 @@ bool FSaveTransfer::ImportJson(const FString& Json, FString& Error)
 		}
 	}
 	const UHappinessSaveGame& Main = *Saves[0];
+	if (UPlayerStatsSubsystem* Stats = UPlayerStatsSubsystem::GetInstance()) Stats->Restore(Main);
 	if (UCampaignSubsystem* Campaign = UCampaignSubsystem::GetInstance())
 	{
 		Campaign->Data = Main.Campaign;
@@ -352,6 +359,11 @@ bool FSaveTransfer::TestJson(FString& Report)
 		Save.Campaign.Lessons.FindOrAdd(ECampaignLesson::VerticalTwo).PlaySeconds = 1234.5f;
 		Save.Campaign.CampaignLessons.FindOrAdd(ECampaignLesson::VerticalTwo).MasterPoints = 3;
 		Save.FreePlay.PlaySeconds = 9876.25;
+		Save.Statistics.Version = 1;
+		Save.Statistics.PuzzlesCompleted = 42;
+		Save.Statistics.TokensCollected = 12;
+		Save.Statistics.InterstitialsViewed = 28;
+		Save.Statistics.BannerSeconds = 5432.25;
 		Save.Daily.PlaySeconds = 4567.5;
 		Save.IconSetChoices.DisabledSets.Add(TEXT("Flowers"));
 		if (FIntProperty* Level = FindFProperty<FIntProperty>(SaveClass, TEXT("Level"))) Level->SetPropertyValue_InContainer(&Save, 17);
@@ -414,6 +426,16 @@ bool FSaveTransfer::TestJson(FString& Report)
 				}
 		Check(bIdentical, TEXT("every saved property survives round trip, including mode time and puzzle cells"));
 	}
+	TSharedPtr<FJsonObject> Legacy;
+	FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Legacy);
+	for (const TCHAR* Slot : TransferSlots)
+	{
+		TSharedPtr<FJsonValue> Entry = Legacy->GetObjectField(TEXT("saves"))->TryGetField(Slot);
+		if (Entry && Entry->Type == EJson::Object) Entry->AsObject()->RemoveField(TEXT("Statistics"));
+	}
+	FString LegacyJson;
+	FJsonSerializer::Serialize(Legacy.ToSharedRef(), TJsonWriterFactory<>::Create(&LegacyJson));
+	Check(ValidateJson(LegacyJson, Error), TEXT("backups made before statistics remain importable"));
 	Check(!ValidateJson(TEXT("{broken json"), Error), TEXT("reject malformed JSON"));
 	FString BadVersion = Json.Replace(TEXT("\"version\": 1"), TEXT("\"version\": 99"));
 	Check(!ValidateJson(BadVersion, Error), TEXT("reject unsupported version"));

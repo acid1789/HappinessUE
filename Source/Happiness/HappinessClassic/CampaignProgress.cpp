@@ -6,6 +6,7 @@
 #include "DailyPuzzle.h"
 #include "PuzzleSlots.h"
 #include "IconSets.h"
+#include "PlayerStats.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Engine/GameInstance.h"
@@ -622,6 +623,8 @@ FLessonPuzzleResult UCampaignSubsystem::FinishLessonPuzzle(UPuzzle* Puzzle)
 
 	Result.TotalPoints = Result.bMaster ? Progress.MasterPoints : Progress.Points;
 	LastResult = Result;
+	if (Result.bSolved && Result.bFirstFinish)
+		if (UPlayerStatsSubsystem* Stats = UPlayerStatsSubsystem::Get(this)) Stats->RecordPuzzle(Puzzle);
 
 	Save();
 	OnProgressChanged.Broadcast();

@@ -1,5 +1,6 @@
 #include "IconSets.h"
 #include "CampaignProgress.h"
+#include "PlayerStats.h"
 #include "HappinessSaveGame.h"
 #include "Ads/IconSetStore.h"
 
@@ -416,7 +417,8 @@ bool UIconSetSubsystem::RollForToken(int32 Size, int32 Difficulty, bool bMaster)
 	if (bWon)
 	{
 		Data.Tokens++;
-		UHappinessSaveGame::SaveCurrentSettings();
+		if (UPlayerStatsSubsystem* Stats = UPlayerStatsSubsystem::Get(this)) Stats->RecordToken();
+		else UHappinessSaveGame::SaveCurrentSettings();
 	}
 	return bWon;
 }

@@ -8,6 +8,7 @@
 #include "HappinessClassic/DailyPuzzle.h"
 #include "HappinessClassic/PuzzleSlots.h"
 #include "HappinessClassic/SaveTransfer.h"
+#include "HappinessClassic/PlayerStats.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/OutputDevice.h"
@@ -568,6 +569,13 @@ int32 UPuzzleCommandlet::Main(const FString& Params)
 	FParse::Value(Cmd, TEXT("mode="), Mode);
 	FParse::Value(Cmd, TEXT("out="), OutPath);
 #if WITH_EDITOR
+	if (FParse::Param(Cmd, TEXT("playerstats")))
+	{
+		FString Report;
+		const bool Passed = UPlayerStatsSubsystem::TestStats(Report);
+		FFileHelper::SaveStringToFile(Report, *OutPath);
+		return Passed ? 0 : 1;
+	}
 	if (FParse::Param(Cmd, TEXT("savetransfer")))
 	{
 		FString Report;

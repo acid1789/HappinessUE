@@ -8,6 +8,7 @@
 #include "DailyPuzzle.h"
 #include "PuzzleSlots.h"
 #include "Puzzle.h"
+#include "PlayerStats.h"
 #include "HappinessSaveGame.generated.h"
 
 class UUserWidget;
@@ -73,6 +74,9 @@ public:
 
 	UPROPERTY(SaveGame)
 	FCampaignSaveData Campaign;
+
+	UPROPERTY(SaveGame)
+	FPlayerStatsData Statistics;
 
 	UPROPERTY(SaveGame)
 	FFreePlaySaveData FreePlay;

@@ -333,3 +333,29 @@ someone editing valid progression values. Backups from before new required save 
 format migration rather than silently accepting incomplete data.
 
 Targeted in-memory tests: `Tools/puzzle.sh -savetransfer`. They do not touch the player's save files.
+
+
+### Player statistics
+
+Player Info's Stats button opens `UI/StatsPanel`, a native garden panel with a vertical scroll box.
+`Refresh` adds label/value rows in display order; add future stats there without changing the scroll layout.
+Completion uses `UPlayerStatsSubsystem::GetCompletion` (also used by Player Info): Lessons 10%, Campaign 50%,
+Mastery 30%, unlocked icon sets 10%. Total playtime sums the four existing mode timers; Campaign includes Master.
+Longest Streak is `FDailySaveData::BestStreak`.
+
+`HappinessClassic/PlayerStats.*` keeps lifetime counters in `UHappinessSaveGame::Statistics`. It migrates the
+previously recorded `FFreePlaySaveData::SolvedPuzzles` and tokens held plus redeemed sets. Historical lesson
+solve counts, interstitial counts and banner time were not recorded and cannot be reconstructed. Thereafter,
+all solved Lesson/Campaign/Master/Free Play/Daily plays count. `UPuzzle::bStatsSolveRecorded` prevents duplicate
+end-screen scoring requests (Campaign also asks for Free Play scoring); Init/InitCampaign/Restart reset it,
+while the internal ResetBoard preserves it. Failed/unfinished boards do not count; played-again solves do.
+Only token rewards (RollForToken) increase Tokens Collected; spending tokens does not reduce it.
+
+Interstitials count once on the plugin's Started callback, not load, request, failure, or timeout. Banner time
+counts only after ShowBanner's success callback, while requested, focused, and no interstitial covers it.
+Long frame deltas are capped at 0.25 s; hiding the banner flushes accumulated time. These ad callbacks need
+phone testing; desktop previews do not simulate ad views.
+
+Statistics participate in binary saves and compressed portable backups; import replaces the live counters.
+Older portable backups missing Statistics remain importable and use the same migration on restore.
+Targeted in-memory tests: `Tools/puzzle.sh -playerstats` and `Tools/puzzle.sh -savetransfer`.

@@ -215,6 +215,10 @@ void UHappinessSaveGame::Serialize(FArchive& Ar)
 		{
 			IconSetChoices = IconSetSubsystem->GetSaveData();
 		}
+		if (const UPlayerStatsSubsystem* Stats = UPlayerStatsSubsystem::GetInstance())
+		{
+			Statistics = Stats->GetSaveData();
+		}
 		DataVersion = CurrentDataVersion;
 		if (!bLoadedFromDisk)
 		{

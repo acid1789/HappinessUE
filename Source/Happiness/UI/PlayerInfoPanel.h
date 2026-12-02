@@ -84,6 +84,9 @@ private:
 	UFUNCTION()
 	void HandleIconSetsClicked();
 
+	UFUNCTION() void HandleStatsClicked();
+	UPROPERTY(Transient) TObjectPtr<UUserWidget> StatsWidget;
+
 	UPROPERTY() TObjectPtr<UTexture2D> PanelTexture;
 	UPROPERTY() TObjectPtr<UTexture2D> RewardAtlasTexture;
 	UPROPERTY() TObjectPtr<UFont> PanelFont;
