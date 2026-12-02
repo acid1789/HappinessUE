@@ -8,9 +8,9 @@
 #include "Clue.h"
 #include "PuzzleRow.h"
 #include "Hint.h"
+#include "UObject/StrongObjectPtr.h"
 
 
-#pragma optimize("", off)
 
 void UPuzzle::Init(int Seed, int Size, int Difficulty)
 {
@@ -51,14 +51,16 @@ bool UPuzzle::InitCampaign(int Seed, int Size, int Difficulty, ECampaignLesson L
 	m_Rand.Initialize(Seed);
 
 	// Keep generating from the same random stream until the lesson's clues are needed to solve the puzzle (Candidates
-	// times, keeping the one with the longest solve). Generate builds everything from the stream, so the best one is
-	// rebuilt from the stream as it was before it.
+	// times, keeping the one with the longest solve). Retain the winner so its clue reduction isn't repeated.
+	TArray<int> BestSolution;
+	TArray<FPuzzleRow> BestRows;
+	// Later candidates replace m_Clues; strong references keep the winner's clue objects alive until restored.
+	TArray<TStrongObjectPtr<UClue>> BestClues;
 	FRandomStream BestStream;
 	int32 BestSteps = -1;
 	int32 Found = 0;
 	for (int Attempt = 0; Attempt < 50 && Found < FMath::Max(Candidates, 1); Attempt++)
 	{
-		const FRandomStream Before = m_Rand;
 		Generate();
 
 		if (!RequiresLesson(Lesson))
@@ -73,15 +75,29 @@ bool UPuzzle::InitCampaign(int Seed, int Size, int Difficulty, ECampaignLesson L
 		if (Steps > BestSteps)
 		{
 			BestSteps = Steps;
-			BestStream = Before;
+			BestStream = After;
+			BestSolution = m_Solution;
+			BestRows = m_Rows;
+			BestClues.Reset(m_Clues.Num());
+			for (UClue* C : m_Clues)
+			{
+				BestClues.Emplace(C);
+			}
 		}
 	}
 
 	if (Found > 0)
 	{
 		m_Rand = BestStream;
-		Generate();
-		m_HintsUsed = m_LessonHintsUsed = 0;
+		m_Solution = MoveTemp(BestSolution);
+		m_Rows = MoveTemp(BestRows);
+		m_Clues.Reset(BestClues.Num());
+		for (const TStrongObjectPtr<UClue>& C : BestClues)
+		{
+			m_Clues.Add(C.Get());
+		}
+		BuildClueLists();
+		Reset();
 		m_Rating = -1.f;
 		return true;
 	}
@@ -1728,7 +1744,6 @@ int32 UPuzzle::GetCampaignScore() const
 	return 3 - (bHints ? 1 : 0) - (bLessonHints ? 1 : 0);
 }
 
-// Restore optimization so the "off" above doesn't carry into the next file of a unity build
 namespace
 {
 	bool SameRows(const TArray<FPuzzleRow>& A, const TArray<FPuzzleRow>& B)
@@ -2093,5 +2108,3 @@ void UPuzzle::BeginDestroy()
 	}
 	Super::BeginDestroy();
 }
-
-#pragma optimize("", on)

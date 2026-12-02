@@ -5,7 +5,6 @@
 #include "PuzzleCell.h"
 #include "Algo/Sort.h"
 
-#pragma optimize("", off)
 
 void UClue::Init(UPuzzle& P, FRandomStream& Rand)
 {
@@ -4508,6 +4507,3 @@ void UClue::GetPositiveParts(UPuzzle& P, TArray<UClue*>& Out)
 	// No "not" component: the clue itself
 	Out.Add(this);
 }
-
-// Restore optimization so the "off" above doesn't carry into the next file of a unity build
-#pragma optimize("", on)
