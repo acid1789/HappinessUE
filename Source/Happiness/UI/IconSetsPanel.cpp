@@ -150,7 +150,7 @@ void UIconSetsPanel::BuildLayout()
 	StatusText->SetAutoWrapText(true);
 	SetsPlace(Window, StatusText, FVector2D(88.f, 690.f), FVector2D(550.f, 55.f), 5);
 	TokensText = SetsText(WidgetTree, PanelFont, FText::GetEmpty(), 26, SetsInk);
-	SetsPlace(Window, TokensText, FVector2D(76.f, 108.f), FVector2D(582.f, 40.f), 5);
+	SetsPlace(Window, TokensText, FVector2D(76.f, 116.f), FVector2D(582.f, 40.f), 5);
 	Refresh();
 #if WITH_EDITOR
 	if (PreviewIconSetIndex >= 0) PreviewCatalogue(PreviewIconSetIndex);

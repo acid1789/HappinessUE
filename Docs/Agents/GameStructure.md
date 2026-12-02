@@ -142,6 +142,11 @@ set for sale offers Redeem instead of Buy: `UIconSetSubsystem::RedeemToken` unlo
 `IsUnlocked` like a store purchase), turns it on and takes a token. Test on PC: `Happiness.IconSets.SimulateStore 1`,
 `Happiness.IconSets.ForceToken` (the next solve wins one), `Happiness.IconSets.Tokens <n>`.
 
+The token reward popup uses dedicated option A artwork (`/Game/General/Textures/T_IconSetTokenRewardA`):
+a blue-and-gold four-tile token on the cream garden plaque, with live title, +1, explanatory text and button labels.
+`/Game/Happiness/UI/PAL_IconSetTokenArt` always cooks this native-loaded texture. Source art and the visual render
+are in `output/imagegen/icon-set-token-reward-a-production-v1.png` and `icon-set-token-reward-a-render.png`.
+
 The player can turn unlocked sets off on the icon sets screen (`UI/IconSetsPanel`, from the player info), down to
 `UIconSetSubsystem::MinEnabledSets` (8, the biggest puzzle's rows). The sets turned off (their Ids) are saved in
 `FIconSetSaveData` (`UHappinessSaveGame::IconSetChoices`; not `IconSets`, which is SG_Happiness's own variable). The player collection keeps every unlocked set, on or off, so a
