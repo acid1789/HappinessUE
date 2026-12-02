@@ -34,20 +34,18 @@ namespace
 {
 	// The pause menu's garden colors
 	const FLinearColor InfoInk(.17f, .085f, .035f);
-	const FVector2D InfoWindowSize(1500.f, 750.f);
-	constexpr float InfoRewardSize = 116.f;
+	const FVector2D InfoWindowSize(1500.f, 800.f);
+	constexpr float InfoRewardSize = 108.f;
 }
 
 UPlayerInfoPanel::UPlayerInfoPanel(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	static ConstructorHelpers::FObjectFinder<UTexture2D> Panel(TEXT("/Game/General/Textures/T_PlayerInfoCabinet.T_PlayerInfoCabinet"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> Panel(TEXT("/Game/General/Textures/T_PlayerInfoCabinetA.T_PlayerInfoCabinetA"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> RewardArt(TEXT("/Game/General/Textures/T_MasterRewardGems.T_MasterRewardGems"));
 	static ConstructorHelpers::FObjectFinder<UFont> Font(TEXT("/Game/Happiness/UI/Fonts/LessonsSerif_Font.LessonsSerif_Font"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Accept(TEXT("/Game/General/Audio/Cues/MenuAccept.MenuAccept"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Cancel(TEXT("/Game/General/Audio/Cues/MenuCancel.MenuCancel"));
-	static ConstructorHelpers::FObjectFinder<UTexture2D> TransferButtons(TEXT("/Game/General/Textures/T_LessonNotebookButtons.T_LessonNotebookButtons"));
-	TransferButtonsTexture = TransferButtons.Object;
 	PanelTexture = Panel.Object;
 	RewardAtlasTexture = RewardArt.Object;
 	PanelFont = Font.Object;
@@ -115,21 +113,21 @@ void UPlayerInfoPanel::BuildLayout()
 		Block->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return Block;
 	};
-	// Artwork is tightly cropped. Coordinates follow its two-row cabinet and three button faces.
+	// Option A: reward cabinet, four menu actions, and a separate save footer.
 	UImage* Surface = WidgetTree->ConstructWidget<UImage>();
 	Surface->SetBrushFromTexture(PanelTexture);
 	Place(Surface, FVector2D::ZeroVector, InfoWindowSize)->SetZOrder(0);
 
-	Place(MakeText(LOCTEXT("Title", "Player Info"), 48, InfoInk),
-		FVector2D(565.f, 28.f), FVector2D(370.f, 70.f))->SetZOrder(1);
-	CompletionText = MakeText(FText::GetEmpty(), 24, InfoInk);
-	Place(CompletionText, FVector2D(500.f, 104.f), FVector2D(500.f, 38.f))->SetZOrder(1);
+	Place(MakeText(LOCTEXT("Title", "Player Info"), 52, InfoInk),
+		FVector2D(475.f, 22.f), FVector2D(550.f, 72.f))->SetZOrder(1);
+	CompletionText = MakeText(FText::GetEmpty(), 26, InfoInk);
+	Place(CompletionText, FVector2D(450.f, 104.f), FVector2D(600.f, 40.f))->SetZOrder(1);
 	Place(MakeText(LOCTEXT("MasteredClues", "Mastered Clues"), 34, InfoInk),
-		FVector2D(285.f, 247.f), FVector2D(440.f, 58.f))->SetZOrder(2);
+		FVector2D(265.f, 233.f), FVector2D(400.f, 55.f))->SetZOrder(2);
 
 	Rewards.Reset();
-	constexpr float RewardCentersX[] = {146.f, 284.f, 423.f, 561.f, 700.f, 838.f};
-	constexpr float RewardCentersY[] = {405.f, 553.f};
+	constexpr float RewardCentersX[] = {143.5f, 269.f, 394.5f, 519.5f, 645.f, 772.f};
+	constexpr float RewardCentersY[] = {392.f, 533.f};
 	const int32 NumRewards = UCampaignTree::GetNumColumns();
 	for (int32 Index = 0; Index < NumRewards; ++Index)
 	{
@@ -142,66 +140,56 @@ void UPlayerInfoPanel::BuildLayout()
 		Rewards.Add(Reward);
 	}
 
-	// Transparent hit areas cover the painted faces, with a soft hover/press response.
-	auto MakeButton = [&](const TCHAR* Name, const FText& Label, float Y, float LabelX, float LabelWidth, int32 LabelPoints)
+	// The painted icons and frames stay below independent live labels and full-face hit targets.
+	auto MakeButton = [&](const TCHAR* Name, const FText& Label, FVector2D Position, FVector2D Extent,
+		FVector2D LabelPosition, FVector2D LabelExtent, int32 LabelPoints)
 	{
 		UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), Name);
 		FButtonStyle Style;
-		Style.Normal = Style.Disabled = FSlateRoundedBoxBrush(FLinearColor::Transparent, 20.f);
-		Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(1.f, 1.f, .9f, .10f), 20.f);
-		Style.Pressed = FSlateRoundedBoxBrush(FLinearColor(.12f, .18f, .06f, .16f), 20.f);
+		Style.Normal = Style.Disabled = FSlateRoundedBoxBrush(FLinearColor::Transparent, 22.f);
+		Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(1.f, 1.f, .9f, .10f), 22.f);
+		Style.Pressed = FSlateRoundedBoxBrush(FLinearColor(.12f, .18f, .06f, .16f), 22.f);
 		Style.NormalPadding = Style.PressedPadding = FMargin(0.f);
 		Button->SetStyle(Style);
 		Button->SetCursor(EMouseCursor::Hand);
-		Place(Button, FVector2D(991.f, Y), FVector2D(455.f, 137.f))->SetZOrder(4);
-		Place(MakeText(Label, LabelPoints, InfoInk), FVector2D(LabelX, Y + 43.f), FVector2D(LabelWidth, 55.f))->SetZOrder(5);
+		Place(Button, Position, Extent)->SetZOrder(4);
+		Place(MakeText(Label, LabelPoints, InfoInk), LabelPosition, LabelExtent)->SetZOrder(5);
 		return Button;
 	};
-	OptionsButton = MakeButton(TEXT("OptionsButton"), LOCTEXT("Options", "Options"), 214.f, 1180.f, 205.f, 31);
-	RulesButton = MakeButton(TEXT("RulesButton"), LOCTEXT("Rules", "Game Rules"), 383.f, 1248.f, 175.f, 26);
-	IconSetsButton = MakeButton(TEXT("IconSetsButton"), LOCTEXT("IconSets", "Icon Sets"), 552.f, 1260.f, 145.f, 26);
+	OptionsButton = MakeButton(TEXT("OptionsButton"), LOCTEXT("Options", "Options"),
+		{882.f, 193.f}, {280.f, 222.f}, {904.f, 348.f}, {236.f, 55.f}, 34);
+	RulesButton = MakeButton(TEXT("RulesButton"), LOCTEXT("Rules", "Game Rules"),
+		{1167.f, 193.f}, {292.f, 222.f}, {1190.f, 348.f}, {246.f, 55.f}, 32);
+	IconSetsButton = MakeButton(TEXT("IconSetsButton"), LOCTEXT("IconSets", "Icon Sets"),
+		{882.f, 425.f}, {280.f, 219.f}, {904.f, 574.f}, {236.f, 55.f}, 34);
+	UButton* StatsButton = MakeButton(TEXT("StatsButton"), LOCTEXT("Stats", "Stats"),
+		{1167.f, 425.f}, {292.f, 219.f}, {1190.f, 574.f}, {246.f, 55.f}, 34);
 	OptionsButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleOptionsClicked);
 	RulesButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleRulesClicked);
 	IconSetsButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleIconSetsClicked);
-
-	auto MakeTransferButton = [&](const TCHAR* Name, const FText& Label, float X)
-	{
-		UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), Name);
-		FSlateBrush Brush;
-		Brush.SetResourceObject(TransferButtonsTexture);
-		Brush.DrawAs = ESlateBrushDrawType::Image;
-		Brush.SetUVRegion(FBox2f(FVector2f(.03f, .06f), FVector2f(.98f, .485f)));
-		FButtonStyle Style;
-		Style.Normal = Style.Hovered = Style.Pressed = Style.Disabled = Brush;
-		Style.Hovered.TintColor = FSlateColor(FLinearColor(1.07f, 1.07f, 1.07f));
-		Style.Pressed.TintColor = FSlateColor(FLinearColor(.85f, .85f, .85f));
-		Style.NormalPadding = Style.PressedPadding = FMargin(32.f, 4.f);
-		Button->SetStyle(Style);
-		Button->SetCursor(EMouseCursor::Hand);
-		Button->AddChild(MakeText(Label, 25, InfoInk));
-		Place(Button, FVector2D(X, 620.f), FVector2D(240.f, 56.f))->SetZOrder(4);
-		return Button;
-	};
-	ImportButton = MakeTransferButton(TEXT("ImportSave"), LOCTEXT("ImportSave", "Import Save"), 100.f);
-	ExportButton = MakeTransferButton(TEXT("ExportSave"), LOCTEXT("ExportSave", "Export Save"), 380.f);
-	UButton* StatsButton = MakeTransferButton(TEXT("StatsButton"), LOCTEXT("Stats", "Stats"), 660.f);
 	StatsButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleStatsClicked);
+
+	ImportButton = MakeButton(TEXT("ImportSave"), LOCTEXT("ImportSave", "Import Save"),
+		{136.f, 663.f}, {605.f, 111.f}, {355.f, 688.f}, {350.f, 60.f}, 36);
+	ExportButton = MakeButton(TEXT("ExportSave"), LOCTEXT("ExportSave", "Export Save"),
+		{762.f, 663.f}, {605.f, 111.f}, {964.f, 688.f}, {365.f, 60.f}, 36);
 	ImportButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleImportClicked);
 	ExportButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleExportClicked);
-	TransferMessage = MakeText(FText::GetEmpty(), 20, InfoInk);
+	// Transfer status temporarily replaces the completion line inside the header plaque.
+	TransferMessage = MakeText(FText::GetEmpty(), 18, InfoInk);
 	TransferMessage->SetAutoWrapText(true);
-	Place(TransferMessage, FVector2D(175.f, 170.f), FVector2D(1150.f, 50.f))->SetZOrder(5);
+	Place(TransferMessage, FVector2D(445.f, 96.f), FVector2D(610.f, 62.f))->SetZOrder(5);
 
 	CloseButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("CloseButton"));
 	FButtonStyle CloseStyle;
-	CloseStyle.Normal = CloseStyle.Disabled = FSlateRoundedBoxBrush(FLinearColor::Transparent, 55.f);
-	CloseStyle.Hovered = FSlateRoundedBoxBrush(FLinearColor(1.f, 1.f, .9f, .10f), 55.f);
-	CloseStyle.Pressed = FSlateRoundedBoxBrush(FLinearColor(.12f, .18f, .06f, .16f), 55.f);
+	CloseStyle.Normal = CloseStyle.Disabled = FSlateRoundedBoxBrush(FLinearColor::Transparent, 63.f);
+	CloseStyle.Hovered = FSlateRoundedBoxBrush(FLinearColor(1.f, 1.f, .9f, .10f), 63.f);
+	CloseStyle.Pressed = FSlateRoundedBoxBrush(FLinearColor(.12f, .18f, .06f, .16f), 63.f);
 	CloseStyle.NormalPadding = CloseStyle.PressedPadding = FMargin(0.f);
 	CloseButton->SetStyle(CloseStyle);
 	CloseButton->SetCursor(EMouseCursor::Hand);
 	CloseButton->OnClicked.AddUniqueDynamic(this, &UPlayerInfoPanel::HandleCloseClicked);
-	Place(CloseButton, FVector2D(1344.f, 79.f), FVector2D(113.f))->SetZOrder(4);
+	Place(CloseButton, FVector2D(1335.f, 60.f), FVector2D(126.f))->SetZOrder(4);
 
 	Refresh();
 }
@@ -252,6 +240,7 @@ void UPlayerInfoPanel::Refresh()
 
 void UPlayerInfoPanel::Show()
 {
+	if (!bTransferring) ShowTransferMessage({});
 	Refresh();
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 }
@@ -342,6 +331,7 @@ void UPlayerInfoPanel::ShowTransferMessage(const FString& Message)
 	bTransferring = false;
 	if (ImportButton) ImportButton->SetIsEnabled(true);
 	if (ExportButton) ExportButton->SetIsEnabled(true);
+	if (CompletionText) CompletionText->SetVisibility(Message.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	if (TransferMessage) TransferMessage->SetText(FText::FromString(Message));
 }
 

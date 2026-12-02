@@ -359,3 +359,13 @@ phone testing; desktop previews do not simulate ad views.
 Statistics participate in binary saves and compressed portable backups; import replaces the live counters.
 Older portable backups missing Statistics remain importable and use the same migration on restore.
 Targeted in-memory tests: `Tools/puzzle.sh -playerstats` and `Tools/puzzle.sh -savetransfer`.
+
+
+Player Info now uses the expanded option-A cabinet: `T_PlayerInfoCabinetA` at 1500x800 design units,
+with twelve live reward gems in two rows on the left, Options/Game Rules/Icon Sets/Stats in a 2x2 grid
+on the right, and two full-width-area Import/Export buttons in a separate footer. Icons and frames are
+painted; all captions, completion text, gem unlock states and hit targets stay live in `UPlayerInfoPanel`.
+Transfer status temporarily replaces the completion line in the header and clears when the panel reopens.
+The tightly cropped source is `output/imagegen/player-info-option-a-production-v1.png`.
+Its dedicated always-cook label is `/Game/Happiness/UI/PAL_PlayerInfoArt`;
+the existing PrimaryAssetLabel scan covers this UI directory.

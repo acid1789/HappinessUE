@@ -16,6 +16,10 @@
 #include "Components/Image.h"
 #include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/DrawElements.h"
+#include "Rendering/SlateRenderer.h"
+#include "Widgets/SLeafWidget.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -28,6 +32,54 @@
 
 namespace
 {
+	class SStatsCloseArt : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SStatsCloseArt) {} SLATE_END_ARGS()
+		void Construct(const FArguments&, UStatsCloseArt* InArt) { Art = InArt; }
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(100.f); }
+		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&,
+			FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool) const override
+		{
+			if (!Art || !Art->Texture) return Layer;
+			constexpr int32 Segments = 96;
+			const FVector2f Center = FVector2f(Geometry.GetLocalSize()) * .5f;
+			const float OuterRadius = FMath::Min(Center.X, Center.Y);
+			const float Feather = .8f / FMath::Max(.1f, Geometry.GetAccumulatedLayoutTransform().GetScale());
+			const float InnerRadius = FMath::Max(0.f, OuterRadius - Feather);
+			const FVector2f UvCenter(1601.5f / 1717.f, 138.5f / 916.f);
+			const FVector2f UvRadius(71.5f / 1717.f, 69.5f / 916.f);
+			const FColor Solid = Style.GetColorAndOpacityTint().ToFColor(true);
+			FColor Clear = Solid; Clear.A = 0;
+			TArray<FSlateVertex> Vertices;
+			TArray<SlateIndex> Indices;
+			Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Geometry.GetAccumulatedRenderTransform(), Center, UvCenter, Solid));
+			for (int32 Ring = 0; Ring < 2; ++Ring)
+			{
+				const float Radius = Ring == 0 ? InnerRadius : OuterRadius;
+				for (int32 Index = 0; Index < Segments; ++Index)
+				{
+					const float Angle = 2.f * PI * Index / Segments;
+					const FVector2f Direction(FMath::Cos(Angle), FMath::Sin(Angle));
+					const FVector2f Uv = UvCenter + Direction * UvRadius * (Radius / OuterRadius);
+					Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Geometry.GetAccumulatedRenderTransform(),
+						Center + Direction * Radius, Uv, Ring == 0 ? Solid : Clear));
+				}
+			}
+			for (int32 Index = 0; Index < Segments; ++Index)
+			{
+				const SlateIndex A = 1 + Index, B = 1 + (Index + 1) % Segments;
+				Indices.Append({0, A, B, A, SlateIndex(A + Segments), SlateIndex(B + Segments), A, SlateIndex(B + Segments), B});
+			}
+			FSlateBrush Brush; Brush.SetResourceObject(Art->Texture); Brush.DrawAs = ESlateBrushDrawType::Image;
+			const FSlateResourceHandle Resource = FSlateApplication::Get().GetRenderer()->GetResourceHandle(Brush);
+			FSlateDrawElement::MakeCustomVerts(Elements, Layer, Resource, Vertices, Indices, nullptr, 0, 0);
+			return Layer;
+		}
+	private:
+		UStatsCloseArt* Art = nullptr;
+	};
+
 	const FLinearColor StatsInk(.17f, .085f, .035f);
 	FText StatsTime(double Seconds)
 	{
@@ -36,10 +88,17 @@ namespace
 	}
 }
 
+TSharedRef<SWidget> UStatsCloseArt::RebuildWidget()
+{
+	return SNew(SStatsCloseArt, this);
+}
+
 UStatsPanel::UStatsPanel(const FObjectInitializer& Initializer) : Super(Initializer)
 {
 	static ConstructorHelpers::FObjectFinder<UTexture2D> Panel(TEXT("/Game/General/Textures/T_OptionsGarden.T_OptionsGarden"));
 	static ConstructorHelpers::FObjectFinder<UFont> Font(TEXT("/Game/Happiness/UI/Fonts/LessonsSerif_Font.LessonsSerif_Font"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> CloseArt(TEXT("/Game/General/Textures/T_PlayerInfoCabinetA.T_PlayerInfoCabinetA"));
+	CloseTexture = CloseArt.Object;
 	PanelTexture = Panel.Object;
 	StatsFont = Font.Object;
 }
@@ -84,9 +143,20 @@ void UStatsPanel::BuildLayout()
 	Title->SetColorAndOpacity(StatsInk); Title->SetJustification(ETextJustify::Center);
 	Title->SetVisibility(ESlateVisibility::HitTestInvisible);
 	Place(Panel, Title, {450, 24}, {500, 78});
-	UButton* Close = UPlayerInfoPanel::MakeCloseButton(*WidgetTree);
+	UStatsCloseArt* CloseArt = WidgetTree->ConstructWidget<UStatsCloseArt>();
+	CloseArt->Texture = CloseTexture;
+	CloseArt->SetVisibility(ESlateVisibility::HitTestInvisible);
+	Place(Panel, CloseArt, {1246, 32}, {100, 100}, 2);
+	UButton* Close = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("CloseButton"));
+	FButtonStyle CloseStyle;
+	CloseStyle.Normal = CloseStyle.Disabled = FSlateRoundedBoxBrush(FLinearColor::Transparent, 50.f);
+	CloseStyle.Hovered = FSlateRoundedBoxBrush(FLinearColor(1.f, 1.f, .9f, .10f), 50.f);
+	CloseStyle.Pressed = FSlateRoundedBoxBrush(FLinearColor(.12f, .18f, .06f, .16f), 50.f);
+	CloseStyle.NormalPadding = CloseStyle.PressedPadding = FMargin(0.f);
+	Close->SetStyle(CloseStyle);
+	Close->SetCursor(EMouseCursor::Hand);
 	Close->OnClicked.AddUniqueDynamic(this, &UStatsPanel::HandleClose);
-	Place(Panel, Close, {1264, 43}, {64, 64}, 3);
+	Place(Panel, Close, {1246, 32}, {100, 100}, 3);
 	Scroll = WidgetTree->ConstructWidget<UScrollBox>();
 	Scroll->SetOrientation(Orient_Vertical); Scroll->SetAllowOverscroll(false);
 	Scroll->SetScrollbarThickness({10, 10}); Scroll->SetAlwaysShowScrollbar(true);
