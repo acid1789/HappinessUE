@@ -296,12 +296,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Campaign")
 	static FText GetStageDisplayName(int32 Stage);
 
-	/** Generator seed for a stage's Seed-th puzzle; distinct for every mode, lesson and stage */
-	static int32 GetGenerationSeed(ECampaignMode Mode, ECampaignLesson Lesson, int32 Stage, int32 Seed);
+	/** Generator seed for a stage's puzzle counter. Master counters 20+ skip the 100 offline samples; false samples raw seeds. */
+	static int32 GetGenerationSeed(ECampaignMode Mode, ECampaignLesson Lesson, int32 Stage, int32 Seed, bool bPoolSequence = true);
 
-	/** Puzzles UPuzzle::InitCampaign makes for a stage, keeping the one with the longest solve: MasterCandidates on Master Mode stages, else 1 */
+	/** Live generation makes one candidate; Master Mode starts with the offline top-20-of-100 pool. */
 	static int32 GetGenerationCandidates(ECampaignMode Mode, int32 Stage);
-	static constexpr int32 MasterCandidates = 3;
+	static constexpr int32 MasterCandidates = 1;
 
 	// ---- Progress ----
 

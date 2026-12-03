@@ -1,4 +1,5 @@
 #include "CampaignProgress.h"
+#include "MasterPuzzlePool.h"
 #include "CampaignTree.h"
 #include "Puzzle.h"
 #include "HappinessSaveGame.h"
@@ -475,7 +476,7 @@ void UCampaignSubsystem::RequestLessonPuzzle(ECampaignLesson Lesson, int32 Stage
 	OnLessonPuzzleRequested.Broadcast(Lesson, Stage);
 }
 
-int32 UCampaignSubsystem::GetGenerationSeed(ECampaignMode Mode, ECampaignLesson Lesson, int32 Stage, int32 Seed)
+int32 UCampaignSubsystem::GetGenerationSeed(ECampaignMode Mode, ECampaignLesson Lesson, int32 Stage, int32 Seed, bool bPoolSequence)
 {
 	// Each stage's puzzle counter starts at 0, but every lesson and stage gets its own puzzles:
 	// a unique generator seed per (lesson, stage, counter). Campaign puzzles are flagged in bit 28, Master Mode
@@ -484,6 +485,10 @@ int32 UCampaignSubsystem::GetGenerationSeed(ECampaignMode Mode, ECampaignLesson 
 	const int32 NumMaster = GetMasterStages(Mode).Num();
 	if (Stage >= NumStages && NumMaster > 0)
 	{
+		// The first 20 counters address the compiled pool. Live generation starts after its 100 sampled seeds.
+		// The offline exporter passes false to sample that original contiguous range.
+		if (bPoolSequence && Seed >= FMasterPuzzlePool::PuzzlesPerStage)
+			Seed += FMasterPuzzlePool::SamplesPerStage - FMasterPuzzlePool::PuzzlesPerStage;
 		return (((Seed * NumMaster + (Stage - NumStages)) << 6) | (int32(Lesson) & 63)) | (1 << 28) | (1 << 27);
 	}
 	const int32 Seeds = ((Seed * NumStages + Stage) << 6) | (int32(Lesson) & 63);
@@ -492,7 +497,7 @@ int32 UCampaignSubsystem::GetGenerationSeed(ECampaignMode Mode, ECampaignLesson 
 
 int32 UCampaignSubsystem::GetGenerationCandidates(ECampaignMode Mode, int32 Stage)
 {
-	// Master puzzles can come out much easier than their size and difficulty suggest: pick the longest of a few
+	// Master difficulty is curated offline; after that pool, generate individual puzzles normally.
 	return Stage >= GetNumStagesFor(Mode) && GetMasterStages(Mode).Num() > 0 ? MasterCandidates : 1;
 }
 

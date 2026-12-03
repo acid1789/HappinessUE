@@ -9,6 +9,7 @@
 #include "PuzzleRow.h"
 #include "Hint.h"
 #include "UObject/StrongObjectPtr.h"
+#include "MasterPuzzlePool.h"
 
 
 
@@ -18,6 +19,7 @@ void UPuzzle::Init(int Seed, int Size, int Difficulty)
 	m_iSize = Size;
 	m_iDifficulty = Difficulty;
 	m_bCampaign = false;
+	bUsedMasterSeedPool = false;
 	bStatsSolveRecorded = false;
 	m_Rating = -1.f;
 	m_HintsUsed = m_LessonHintsUsed = 0;
@@ -40,6 +42,7 @@ bool UPuzzle::InitCampaign(int Seed, int Size, int Difficulty, ECampaignLesson L
 	m_iSize = Size;
 	m_iDifficulty = Difficulty;
 	m_bCampaign = true;
+	bUsedMasterSeedPool = false;
 	bStatsSolveRecorded = false;
 	m_HintsUsed = m_LessonHintsUsed = 0;
 	m_CampaignLesson = Lesson;
@@ -49,6 +52,16 @@ bool UPuzzle::InitCampaign(int Seed, int Size, int Difficulty, ECampaignLesson L
 	m_Rating = -1.f;
 
 	m_Rand.Initialize(Seed);
+
+	int32 SourceSeed = 0;
+	if (bUseMasterPuzzlePool && bAllClueTypes && Candidates == FMasterPuzzlePool::Candidates
+		&& m_LessonClueBiasOverride < 0.f && m_LessonClueBias == CampaignClueBias
+		&& FMasterPuzzlePool::Find(Seed, Size, Difficulty, Lesson, SourceSeed))
+	{
+		// Keep m_iSeed as the stage's stable lookup seed for saves; regenerate just the selected candidate.
+		m_Rand.Initialize(SourceSeed);
+		bUsedMasterSeedPool = true;
+	}
 
 	// Keep generating from the same random stream until the lesson's clues are needed to solve the puzzle (Candidates
 	// times, keeping the one with the longest solve). Retain the winner so its clue reduction isn't repeated.
