@@ -156,8 +156,19 @@ bool UHint::Init(UPuzzle& P, UClue& C, bool bPreferPlacement)
 
 		// An icon of the clue that's now down to one column: place it (unless the clue's own action already places one,
 		// or the clue only eliminates)
+		// Span With a Not's and Gap Without's crossed-out icon is only ever ruled out of columns: placing it follows from
+		// those, so place the others first
+		int NoPromote = INDEX_NONE;
+		if (C.m_Type == eClueType::Horizontal && C.m_HorizontalType == eHorizontalType::SpanNotLeft)
+			NoPromote = 0;
+		else if (C.m_Type == eClueType::Horizontal && C.m_HorizontalType == eHorizontalType::SpanNotRight)
+			NoPromote = 2;
+		else if (C.m_Type == eClueType::Horizontal && C.m_HorizontalType == eHorizontalType::SpanNotMid)
+			NoPromote = 1;
 		for (int i = 0; i < Before.Num() && !bSetFinalIcon && !bOnlyEliminates; i++)
 		{
+			if (i == NoPromote)
+				continue;
 			int Only = -1;
 			if (ClueRows[i] >= 0 && Before[i] > 1 && CountColumns(ClueRows[i], ClueIcons[i], &Only) == 1)
 			{
@@ -171,6 +182,19 @@ bool UHint::Init(UPuzzle& P, UClue& C, bool bPreferPlacement)
 
 		P.m_Rows = Board;
 		C.m_iUseCount = SavedUseCount;
+
+		// Span With a Not: the crossed-out icon's removals last. Ruling it out takes working out where the others go
+		// first, so a removal of one of those is the nearer step.
+		if (NoPromote != INDEX_NONE && ClueRows.IsValidIndex(NoPromote) && ClueIcons.IsValidIndex(NoPromote))
+		{
+			const int CrossedRow = ClueRows[NoPromote], CrossedIcon = ClueIcons[NoPromote];
+			Removed.StableSort([CrossedRow, CrossedIcon](const FIntVector& X, const FIntVector& Y)
+			{
+				const bool bX = X.X == CrossedRow && X.Z == CrossedIcon;
+				const bool bY = Y.X == CrossedRow && Y.Z == CrossedIcon;
+				return !bX && bY;
+			});
+		}
 
 		// A hint is one step from the board as it is. A placement that needs other deductions first (clearing the
 		// cell, or ruling the icon out of its other columns) isn't, whether it's promoted here or is the clue's own
@@ -237,42 +261,6 @@ namespace
 		return TEXT("column ") + List;
 	}
 
-	// How a clue relates its icons' columns, which decides the words that fit when describing where one must be
-	enum class EPlaceWords : uint8
-	{
-		None,			// column numbers only
-		Direction,		// left of / right of, any distance (Left Of, Not Left Of, Chain, Between)
-		Adjacent,		// directly beside, next to, and two apart for the ends of a span
-		TwoApart,		// exactly one column between (Gap, Gap Without)
-	};
-
-	EPlaceWords GetPlaceWords(const UClue& Clue)
-	{
-		if (Clue.m_Type != eClueType::Horizontal)
-			return EPlaceWords::None;
-
-		switch (Clue.m_HorizontalType)
-		{
-			case eHorizontalType::LeftOf:
-			case eHorizontalType::NotLeftOf:
-			case eHorizontalType::Chain:
-			case eHorizontalType::Between:
-				return EPlaceWords::Direction;
-			case eHorizontalType::DirectlyLeftOf:
-			case eHorizontalType::NextTo:
-			case eHorizontalType::Span:
-			case eHorizontalType::SpanNotLeft:
-			case eHorizontalType::SpanNotRight:
-			case eHorizontalType::NextToEitherOr:
-				return EPlaceWords::Adjacent;
-			case eHorizontalType::Gap:
-			case eHorizontalType::SpanNotMid:
-				return EPlaceWords::TwoApart;
-			default:
-				return EPlaceWords::None;
-		}
-	}
-
 	// Clues three columns wide that can face either way (spans and gaps). When an end icon is in column Col, too
 	// near an edge for the clue to go that way, and Needed (where a partner has to be) is all on the other side:
 	// that side, +1 right or -1 left. 0 otherwise.
@@ -305,68 +293,180 @@ namespace
 		return 0;
 	}
 
-	// Columns described relative to Col, in words that fit the clue: "right of this column", "next to this
-	// column" and so on. Empty when they don't make such a place. Ever are the columns the clue ever allows that
-	// icon (the middle of a chain is never in the last column): "right of this column" means anywhere right of
-	// it that the clue allows.
-	FString DescribePlace(const TArray<int>& Columns, int Col, int Size, EPlaceWords Words, const TArray<int>& Ever)
+	bool IsPositivePair(const UClue& Clue, int X, int Y);
+
+	// Where a clue puts its slot To relative to its slot From, in column Col, in that clue's own words: Next To
+	// "next to this column", Directly Left Of "directly right of this column" (or left, the other way round), Left
+	// Of "right of this column", Gap "two columns from this one" and so on. Each clue and pair of its slots always
+	// gets the same words, wherever the column is. Empty when the clue doesn't place To relative to From, or when
+	// Columns (where To has to be) isn't exactly that place among Ever (the columns the clue ever allows To: the
+	// middle of a chain is never in the last column, so "right of this column" means anywhere right of it that
+	// the clue allows).
+	FString DescribeNeed(const UClue& Clue, int From, int To, const TArray<int>& Columns, int Col, int Size, const TArray<int>& Ever)
 	{
-		TArray<int> Sorted = Columns;
-		Sorted.Sort();
-		if (Sorted.Num() == 0 || Words == EPlaceWords::None)
+		if (Clue.m_Type != eClueType::Horizontal || Columns.Num() == 0 || From == To)
 			return FString();
 
-		auto Where = [Size, &Sorted, &Ever](auto Test)
+		enum class ENeed : uint8 { None, NextTo, DirectlyRight, DirectlyLeft, Right, Left, EitherSide, TwoFrom, TwoOrMoreAway, TwoOrMoreRight, TwoOrMoreLeft };
+		ENeed Need = ENeed::None;
+		const bool bPair01 = (From == 0 && To == 1) || (From == 1 && To == 0);
+		const bool bPair02 = (From == 0 && To == 2) || (From == 2 && To == 0);
+		const bool bWithMiddle = From == 1 || To == 1;
+		switch (Clue.m_HorizontalType)
+		{
+			case eHorizontalType::NextTo:
+				// [A] is next to [B]
+				Need = bPair01 ? ENeed::NextTo : ENeed::None;
+				break;
+			case eHorizontalType::DirectlyLeftOf:
+				// [A] is directly left of [B]
+				Need = !bPair01 ? ENeed::None : To == 1 ? ENeed::DirectlyRight : ENeed::DirectlyLeft;
+				break;
+			case eHorizontalType::LeftOf:
+				// [A] is somewhere left of [B]
+				Need = !bPair01 ? ENeed::None : To == 1 ? ENeed::Right : ENeed::Left;
+				break;
+			case eHorizontalType::NotLeftOf:
+				// [A] is not left of [B]: [B] is left of it
+				Need = !bPair01 ? ENeed::None : To == 1 ? ENeed::Left : ENeed::Right;
+				break;
+			case eHorizontalType::Span:
+				// [B] has [A] next to it on one side and [C] on the other
+				Need = bWithMiddle ? ENeed::NextTo : ENeed::TwoFrom;
+				break;
+			case eHorizontalType::SpanNotLeft:
+			case eHorizontalType::SpanNotRight:
+				// A span with one end crossed out: only the middle and the other end are placed together
+				Need = bWithMiddle && IsPositivePair(Clue, From, To) ? ENeed::NextTo : ENeed::None;
+				break;
+			case eHorizontalType::SpanNotMid:
+				// [A] and [C] are two columns apart, without [B] between them
+				Need = bPair02 ? ENeed::TwoFrom : ENeed::None;
+				break;
+			case eHorizontalType::Gap:
+				// [A] and [B] have one column between them
+				Need = bPair01 ? ENeed::TwoFrom : ENeed::None;
+				break;
+			case eHorizontalType::Between:
+				// [B] is somewhere between [A] and [C]
+				Need = bPair02 ? ENeed::TwoOrMoreAway : ENeed::EitherSide;
+				break;
+			case eHorizontalType::Chain:
+				// [A] is left of [B], which is left of [C]
+				Need = bPair02 ? (To == 2 ? ENeed::TwoOrMoreRight : ENeed::TwoOrMoreLeft) : (To > From ? ENeed::Right : ENeed::Left);
+				break;
+			case eHorizontalType::NextToEitherOr:
+				// [B] is next to [A] or [C]: only the true option is placed next to it
+				Need = bWithMiddle && From != Clue.m_iNotCell && To != Clue.m_iNotCell ? ENeed::NextTo : ENeed::None;
+				break;
+			default:
+				break;
+		}
+
+		auto Matches = [&](auto Test)
 		{
 			TArray<int> Wanted;
 			for (int c = 0; c < Size; c++)
-				if (Test(c) && Ever.Contains(c))
+				if (Test(c - Col) && Ever.Contains(c))
 					Wanted.Add(c);
+			TArray<int> Sorted = Columns;
+			Sorted.Sort();
 			return Wanted.Num() > 0 && Sorted == Wanted;
 		};
-
-		switch (Words)
+		switch (Need)
 		{
-			case EPlaceWords::Direction:
-				if (Where([Col](int c) { return c > Col; }))			return TEXT("right of this column");
-				if (Where([Col](int c) { return c < Col; }))			return TEXT("left of this column");
-				if (Where([Col](int c) { return c >= Col; }))			return TEXT("in or right of this column");
-				if (Where([Col](int c) { return c <= Col; }))			return TEXT("in or left of this column");
-				if (Where([Col](int c) { return c >= Col + 2; }))		return TEXT("two or more columns right of this one");
-				if (Where([Col](int c) { return c <= Col - 2; }))		return TEXT("two or more columns left of this one");
-				if (Where([Col](int c) { return FMath::Abs(c - Col) >= 2; }))	return TEXT("two or more columns away from this one");
+			case ENeed::NextTo:
+				if (Matches([](int d) { return FMath::Abs(d) == 1; }))	return TEXT("next to this column");
 				break;
-
-			case EPlaceWords::Adjacent:
-				if (Where([Col](int c) { return c == Col + 1; }))		return TEXT("directly right of this column");
-				if (Where([Col](int c) { return c == Col - 1; }))		return TEXT("directly left of this column");
-				if (Where([Col](int c) { return FMath::Abs(c - Col) == 1; }))	return TEXT("next to this column");
-				if (Where([Col](int c) { return FMath::Abs(c - Col) == 2; }))	return TEXT("two columns from this one");
+			case ENeed::DirectlyRight:
+				if (Matches([](int d) { return d == 1; }))				return TEXT("directly right of this column");
 				break;
-
-			case EPlaceWords::TwoApart:
-				if (Where([Col](int c) { return FMath::Abs(c - Col) == 2; }))	return TEXT("two columns from this one");
+			case ENeed::DirectlyLeft:
+				if (Matches([](int d) { return d == -1; }))				return TEXT("directly left of this column");
 				break;
-
+			case ENeed::Right:
+				if (Matches([](int d) { return d > 0; }))				return TEXT("right of this column");
+				break;
+			case ENeed::Left:
+				if (Matches([](int d) { return d < 0; }))				return TEXT("left of this column");
+				break;
+			case ENeed::EitherSide:
+				// Which side depends on where the third icon is: said only once that settles it
+				if (Matches([](int d) { return d > 0; }))				return TEXT("right of this column");
+				if (Matches([](int d) { return d < 0; }))				return TEXT("left of this column");
+				break;
+			case ENeed::TwoFrom:
+				if (Matches([](int d) { return FMath::Abs(d) == 2; }))	return TEXT("two columns from this one");
+				break;
+			case ENeed::TwoOrMoreAway:
+				if (Matches([](int d) { return FMath::Abs(d) >= 2; }))	return TEXT("two or more columns away from this one");
+				break;
+			case ENeed::TwoOrMoreRight:
+				if (Matches([](int d) { return d >= 2; }))				return TEXT("two or more columns right of this one");
+				break;
+			case ENeed::TwoOrMoreLeft:
+				if (Matches([](int d) { return d <= -2; }))				return TEXT("two or more columns left of this one");
+				break;
 			default:
 				break;
 		}
 		return FString();
 	}
 
-	// One column relative to Col: "in this column", "directly right of this column", "two columns left of this one"
+	// How a clue places its slot Subject relative to its slot Other, in that clue's own words, to go between their
+	// icons: Next To "next to", Directly Left Of "directly left of" (or right, the other way round), Gap "two columns
+	// from" and so on. Empty when the clue doesn't place them relative to each other in a fixed way.
+	FString DescribeRelation(const UClue& Clue, int Subject, int Other)
+	{
+		if (Clue.m_Type != eClueType::Horizontal || Subject == Other)
+			return FString();
+		const bool bPair01 = (Subject == 0 && Other == 1) || (Subject == 1 && Other == 0);
+		const bool bPair02 = (Subject == 0 && Other == 2) || (Subject == 2 && Other == 0);
+		const bool bWithMiddle = Subject == 1 || Other == 1;
+		switch (Clue.m_HorizontalType)
+		{
+			case eHorizontalType::NextTo:
+				return bPair01 ? TEXT("next to") : FString();
+			case eHorizontalType::DirectlyLeftOf:
+				return !bPair01 ? FString() : Subject == 0 ? TEXT("directly left of") : TEXT("directly right of");
+			case eHorizontalType::LeftOf:
+				return !bPair01 ? FString() : Subject == 0 ? TEXT("left of") : TEXT("right of");
+			case eHorizontalType::NotLeftOf:
+				return !bPair01 ? FString() : Subject == 0 ? TEXT("right of") : TEXT("left of");
+			case eHorizontalType::Span:
+				return bWithMiddle ? TEXT("next to") : TEXT("two columns from");
+			case eHorizontalType::SpanNotLeft:
+			case eHorizontalType::SpanNotRight:
+				return bWithMiddle && IsPositivePair(Clue, Subject, Other) ? TEXT("next to") : FString();
+			case eHorizontalType::SpanNotMid:
+				return bPair02 ? TEXT("two columns from") : FString();
+			case eHorizontalType::Gap:
+				return bPair01 ? TEXT("two columns from") : FString();
+			case eHorizontalType::Between:
+				return bPair02 ? TEXT("two or more columns away from") : FString();
+			case eHorizontalType::Chain:
+				return Subject < Other ? TEXT("left of") : TEXT("right of");
+			case eHorizontalType::NextToEitherOr:
+				return bWithMiddle && Subject != Clue.m_iNotCell && Other != Clue.m_iNotCell ? TEXT("next to") : FString();
+			default:
+				return FString();
+		}
+	}
+
+	// One column relative to Col: "in this column", "directly right of this column", "two columns left of this one",
+	// "three columns right of this one". Always relative, so a hint naming two places doesn't mix column numbers in.
 	FString DescribeColumn(int Column, int Col)
 	{
 		const int Offset = Column - Col;
-		switch (Offset)
-		{
-			case 0:		return TEXT("in this column");
-			case 1:		return TEXT("directly right of this column");
-			case -1:	return TEXT("directly left of this column");
-			case 2:		return TEXT("two columns right of this one");
-			case -2:	return TEXT("two columns left of this one");
-			default:	return FString::Printf(TEXT("in column %d"), Column + 1);
-		}
+		static const TCHAR* const Counts[] = { TEXT("two"), TEXT("three"), TEXT("four"), TEXT("five"), TEXT("six"), TEXT("seven") };
+		const int Distance = FMath::Abs(Offset);
+		if (Offset == 0)
+			return TEXT("in this column");
+		if (Distance == 1)
+			return Offset > 0 ? TEXT("directly right of this column") : TEXT("directly left of this column");
+		if (Distance - 2 < UE_ARRAY_COUNT(Counts))
+			return FString::Printf(TEXT("%s columns %s of this one"), Counts[Distance - 2], Offset > 0 ? TEXT("right") : TEXT("left"));
+		return FString::Printf(TEXT("in column %d"), Column + 1);
 	}
 
 	// Whether columns Cols[0..2] for a three-icon clue's slots satisfy it, from the clue's meaning alone (the old
@@ -479,26 +579,23 @@ void UHint::ExplainNoRoom(FClueHelp& Help, int Subject, const TArray<int>& SlotR
 				// Slot 1 is in the middle, with slots 0 and 2 on either side
 				if (Subject == 1 && (bFirst || bLast))
 				{
-					Help.AddText(TEXT("Since"));
+					// "[B] can't be on the edge because it needs both [A] and [C] next to it"
 					AddSubject();
-					Help.AddText(TEXT("has"));
+					Help.AddText(TEXT("can't be on the edge because it needs both"));
 					AddSlot(0);
 					Help.AddText(TEXT("and"));
 					AddSlot(2);
-					Help.AddText(TEXT("on either side of it, it can't be in this column, which has only one neighboring column"));
+					Help.AddText(TEXT("next to it"));
 					return;
 				}
 				if (Subject != 1 && bNoRoomEitherWay)
 				{
-					Help.AddText(TEXT("Since"));
-					AddSlot(0);
-					Help.AddText(TEXT("and"));
-					AddSlot(2);
-					Help.AddText(TEXT("are on either side of"));
+					// "There's no [B] next to this column, so [C] can't be here"
+					Help.AddText(TEXT("There's no"));
 					AddSlot(1);
-					Help.AddText(TEXT(", there's no room for all three with"));
+					Help.AddText(TEXT("next to this column, so"));
 					AddSubject();
-					Help.AddText(TEXT("in this column"));
+					Help.AddText(TEXT("can't be here"));
 					return;
 				}
 				break;
@@ -511,13 +608,14 @@ void UHint::ExplainNoRoom(FClueHelp& Help, int Subject, const TArray<int>& SlotR
 				const int Crossed = 2 - Real;
 				if (Subject == 1 && (bFirst || bLast))
 				{
-					Help.AddText(TEXT("Since"));
+					// "[B] can't be on the edge because it needs [A] next to it on one side and something other than [C]
+					// on the other"
 					AddSubject();
-					Help.AddText(TEXT("has"));
+					Help.AddText(TEXT("can't be on the edge because it needs"));
 					AddSlot(Real);
-					Help.AddText(TEXT("on one side and something other than"));
+					Help.AddText(TEXT("next to it on one side and something other than"));
 					AddSlot(Crossed);
-					Help.AddText(TEXT("on the other, it can't be in this column, which has only one neighboring column"));
+					Help.AddText(TEXT("on the other"));
 					return;
 				}
 				if (Subject == Real && bNoRoomEitherWay)
@@ -534,11 +632,43 @@ void UHint::ExplainNoRoom(FClueHelp& Help, int Subject, const TArray<int>& SlotR
 				break;
 			}
 
+			case eHorizontalType::NotLeftOf:
+				if (Subject == 0)
+				{
+					// "If [A] is here, it would always be left of [B]"
+					Help.AddText(TEXT("If"));
+					AddSubject();
+					Help.AddText(TEXT("is here, it would always be left of"));
+					AddSlot(1);
+					return;
+				}
+				if (Subject == 1)
+				{
+					// "If [B] is here, it would always be right of [A]"
+					Help.AddText(TEXT("If"));
+					AddSubject();
+					Help.AddText(TEXT("is here, it would always be right of"));
+					AddSlot(0);
+					return;
+				}
+				break;
+
 			case eHorizontalType::DirectlyLeftOf:
 			case eHorizontalType::LeftOf:
 			{
 				// Slot 0 is left of slot 1: right next to it, or anywhere left of it
 				const bool bDirectly = TheClue->m_HorizontalType == eHorizontalType::DirectlyLeftOf;
+				if (!bDirectly && ((Subject == 0 && bLast) || (Subject == 1 && bFirst)))
+				{
+					// Left Of says it as it does in any other column: "There's no [A] left of this column, so [B] can't be
+					// here"
+					Help.AddText(TEXT("There's no"));
+					AddSlot(1 - Subject);
+					Help.AddText(Subject == 0 ? TEXT("right of this column, so") : TEXT("left of this column, so"));
+					AddSubject();
+					Help.AddText(TEXT("can't be here"));
+					return;
+				}
 				if ((Subject == 0 && bLast) || (Subject == 1 && bFirst))
 				{
 					Help.AddText(TEXT("Since"));
@@ -555,40 +685,48 @@ void UHint::ExplainNoRoom(FClueHelp& Help, int Subject, const TArray<int>& SlotR
 			}
 
 			case eHorizontalType::Chain:
-				// Slot 0 is left of slot 1, which is left of slot 2
-				if (Subject == 0 && Col >= Size - 2)	// the last two columns
+			{
+				// Slot 0 is left of slot 1, which is left of slot 2. Said as in any other column: "There's no [A] left of
+				// this column, so [B] can't be here" / "There's no [C] two or more columns right of this one, so [A]
+				// can't be here"
+				int Other = INDEX_NONE;
+				const TCHAR* Place = nullptr;
+				if (Subject == 0 && bLast)
 				{
-					Help.AddText(TEXT("Since"));
-					AddSubject();
-					Help.AddText(TEXT("has"));
-					AddSlot(1);
-					Help.AddText(TEXT("and"));
-					AddSlot(2);
-					Help.AddText(TEXT("to its right, it can't be in the last two columns"));
-					return;
+					Other = 1;
+					Place = TEXT("right of this column, so");
 				}
-				if (Subject == 2 && Col <= 1)	// the first two columns
+				else if (Subject == 0 && Col == Size - 2)
 				{
-					Help.AddText(TEXT("Since"));
-					AddSubject();
-					Help.AddText(TEXT("has"));
-					AddSlot(0);
-					Help.AddText(TEXT("and"));
-					AddSlot(1);
-					Help.AddText(TEXT("to its left, it can't be in the first two columns"));
-					return;
+					Other = 2;
+					Place = TEXT("two or more columns right of this one, so");
 				}
-				if (Subject == 1 && (bFirst || bLast))
+				else if (Subject == 2 && bFirst)
 				{
-					// "Since [Elephant] has [Plum] to its right, it can't be in the last column"
-					Help.AddText(TEXT("Since"));
+					Other = 1;
+					Place = TEXT("left of this column, so");
+				}
+				else if (Subject == 2 && Col == 1)
+				{
+					Other = 0;
+					Place = TEXT("two or more columns left of this one, so");
+				}
+				else if (Subject == 1 && (bFirst || bLast))
+				{
+					Other = bLast ? 2 : 0;
+					Place = bLast ? TEXT("right of this column, so") : TEXT("left of this column, so");
+				}
+				if (Other != INDEX_NONE)
+				{
+					Help.AddText(TEXT("There's no"));
+					AddSlot(Other);
+					Help.AddText(Place);
 					AddSubject();
-					Help.AddText(TEXT("has"));
-					AddSlot(bLast ? 2 : 0);
-					Help.AddText(bLast ? TEXT("to its right, it can't be in the last column") : TEXT("to its left, it can't be in the first column"));
+					Help.AddText(TEXT("can't be here"));
 					return;
 				}
 				break;
+			}
 
 			case eHorizontalType::Between:
 				// Slot 1 is somewhere between slots 0 and 2
@@ -935,6 +1073,23 @@ FClueHelp UHint::GetExplanation()
 
 	if (!bSetFinalIcon)
 	{
+		// Span With a Not: the real neighbor placed doesn't rule the crossed-out icon out by itself; that takes the
+		// middle too, said with both of them below ("[A] is two columns right of this one and [B] is directly right
+		// of this column, so [C] can't be here")
+		const bool bSpanNotSide = TheClue->m_Type == eClueType::Horizontal
+			&& (TheClue->m_HorizontalType == eHorizontalType::SpanNotLeft || TheClue->m_HorizontalType == eHorizontalType::SpanNotRight);
+		// The crossed-out slot of Span With a Not or Gap Without (the rules below apply to both), else none
+		int CrossedSlot = INDEX_NONE;
+		if (TheClue->m_Type == eClueType::Horizontal && SlotRows.Num() == 3)
+		{
+			if (TheClue->m_HorizontalType == eHorizontalType::SpanNotLeft)
+				CrossedSlot = 0;
+			else if (TheClue->m_HorizontalType == eHorizontalType::SpanNotRight)
+				CrossedSlot = 2;
+			else if (TheClue->m_HorizontalType == eHorizontalType::SpanNotMid)
+				CrossedSlot = 1;
+		}
+
 		// The subject can't be here: find a partner with nowhere to go if the subject were here
 		for (int Other = 0; Other < SlotRows.Num() && !bExplained; Other++)
 		{
@@ -950,22 +1105,69 @@ FClueHelp UHint::GetExplanation()
 				continue;
 
 			const int Placed = PlacedColumn(SlotRows[Other], SlotIcons[Other]);
+			if (CrossedSlot != INDEX_NONE && Needed.Num() > 0 && Placed >= 0 && Placed != Col && !IsPositivePair(*TheClue, Subject, Other))
+				continue;
+			// The crossed-out icon is never the partner that rules another icon out; the clue only says where it isn't,
+			// so where the others can go is the reason
+			if (Other == CrossedSlot)
+				continue;
+			// The crossed-out icon with both others placed: said with where they are, below ("[B] is directly right of
+			// this column and [C] is two columns right of this one, so [A] can't be here")
+			if (CrossedSlot != INDEX_NONE && Subject == CrossedSlot)
+			{
+				const int OtherA = Subject == 0 ? 1 : 0;
+				const int OtherB = Subject == 2 ? 1 : 2;
+				if (PlacedColumn(SlotRows[OtherA], SlotIcons[OtherA]) >= 0 && PlacedColumn(SlotRows[OtherB], SlotIcons[OtherB]) >= 0)
+					continue;
+			}
+			// Either Neighbor: one partner alone is the reason only where it's placed or the clue has words for it. Its
+			// icons never share a column, and "[C] can't be in column 2" leaves out why; the reasons below that use
+			// all three icons say it ("If [A] were here, [B] could only be in column 3, where [C] can't be next to it, ...")
+			if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NextToEitherOr && Needed.Num() > 0
+				&& !(Placed >= 0 && (Placed == Col || !IsPositivePair(*TheClue, Subject, Other)))
+				&& DescribeNeed(*TheClue, Subject, Other, Needed, Col, Size, EverAllowed(Other)).IsEmpty())
+				continue;
 			if (Needed.Num() == 0)
 			{
 				// The clue alone keeps the subject out of this column: say how. (Checked first: a partner being
 				// placed somewhere isn't the reason then.)
 				ExplainNoRoom(Help, Subject, SlotRows, SlotIcons, Size);
 			}
-			else if (Placed >= 0 && (Placed == Col || !IsPositivePair(*TheClue, Subject, Other)))
+			else if (Placed >= 0 && (Placed == Col || !IsPositivePair(*TheClue, Subject, Other))
+				&& !(Placed == Col && !(TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::Between)
+					&& !DescribeNeed(*TheClue, Subject, Other, Needed, Col, Size, EverAllowed(Other)).IsEmpty()))
 			{
 				// "[Daisy] is in this column, so [Top] can't be here". Placed elsewhere, only for a pair the clue keeps
 				// apart (a "not"), where that place is the reason. For a pair the clue puts together, the reason is
 				// what the clue needs here, said below ("There's no [Daisy] next to this column"), not where the
-				// partner happens to be.
-				Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
-				Help.AddText(Where(Placed));
-				Help.AddIcon(Row, Icon);
-				Help.AddText(TEXT("can't be here"));
+				// partner happens to be; also with the partner in this column, when the clue has words for that.
+				// (Not Between: [B] in this column is the reason there, "[B] is in this column, so [A] can't be here".)
+				if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NotLeftOf
+					&& Subject == 1 && Placed < Col)
+				{
+					// Not Left Of, [A] placed left of here: "If [B] is here, [A] would be left of it"
+					Help.AddText(TEXT("If"));
+					Help.AddIcon(Row, Icon);
+					Help.AddText(TEXT("is here,"));
+					Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
+					Help.AddText(TEXT("would be left of it"));
+				}
+				else if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NotLeftOf
+					&& Subject == 0 && Placed > Col)
+				{
+					// Not Left Of, [B] placed right of here: "If [A] is here, it would be left of [B]"
+					Help.AddText(TEXT("If"));
+					Help.AddIcon(Row, Icon);
+					Help.AddText(TEXT("is here, it would be left of"));
+					Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
+				}
+				else
+				{
+					Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
+					Help.AddText(Where(Placed));
+					Help.AddIcon(Row, Icon);
+					Help.AddText(TEXT("can't be here"));
+				}
 			}
 			else if (Needed.Num() == 1 && Needed[0] == Col)
 			{
@@ -974,6 +1176,35 @@ FClueHelp UHint::GetExplanation()
 				Help.AddText(TEXT("isn't in this column, so"));
 				Help.AddIcon(Row, Icon);
 				Help.AddText(TEXT("can't be either"));
+			}
+			else if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NotLeftOf && Subject == 0
+				&& !DescribeNeed(*TheClue, Subject, Other, Needed, Col, Size, EverAllowed(Other)).IsEmpty())
+			{
+				// Not Left Of, no [B] left of here: "If [A] is here, it would be left of [B]"
+				Help.AddText(TEXT("If"));
+				Help.AddIcon(Row, Icon);
+				Help.AddText(TEXT("is here, it would be left of"));
+				Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
+			}
+			else if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NotLeftOf && Subject == 1
+				&& !DescribeNeed(*TheClue, Subject, Other, Needed, Col, Size, EverAllowed(Other)).IsEmpty())
+			{
+				// Not Left Of, no [A] right of here: "If [B] is here, [A] would be left of it"
+				Help.AddText(TEXT("If"));
+				Help.AddIcon(Row, Icon);
+				Help.AddText(TEXT("is here,"));
+				Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
+				Help.AddText(TEXT("would be left of it"));
+			}
+			else if (const FString Place = DescribeNeed(*TheClue, Subject, Other, Needed, Col, Size, EverAllowed(Other)); !Place.IsEmpty())
+			{
+				// In the clue's own words, the same in every column (also near an edge, before the three-column
+				// explanation below): "There's no [Bowling Ball] right of this column, so [Duck] can't be here"
+				Help.AddText(TEXT("There's no"));
+				Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
+				Help.AddText(Place + TEXT(", so"));
+				Help.AddIcon(Row, Icon);
+				Help.AddText(TEXT("can't be here"));
 			}
 			else if (const int Side = EdgeForcedSide(*TheClue, Needed, Col, Size); Side != 0 && IsPositivePair(*TheClue, Subject, Other))
 			{
@@ -986,15 +1217,6 @@ FClueHelp UHint::GetExplanation()
 				Help.AddText(FString::Printf(TEXT("in %s, and there's no"), *ColumnList(Needed)));
 				Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
 				Help.AddText(TEXT("there, so"));
-				Help.AddIcon(Row, Icon);
-				Help.AddText(TEXT("can't be here"));
-			}
-			else if (const FString Place = DescribePlace(Needed, Col, Size, GetPlaceWords(*TheClue), EverAllowed(Other)); !Place.IsEmpty())
-			{
-				// "There's no [Bowling Ball] right of this column, so [Duck] can't be here"
-				Help.AddText(TEXT("There's no"));
-				Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
-				Help.AddText(Place + TEXT(", so"));
 				Help.AddIcon(Row, Icon);
 				Help.AddText(TEXT("can't be here"));
 			}
@@ -1169,7 +1391,80 @@ FClueHelp UHint::GetExplanation()
 					Cols[A] = PinA;
 					Cols[B] = PinB;
 					const bool bShares = (SlotRows[Subject] == SlotRows[A] && Col == PinA) || (SlotRows[Subject] == SlotRows[B] && Col == PinB);
-					if (bShares || !ThreeSlotsHold(*TheClue, Cols, Size))
+					// Span With a Not's middle between the two of them: "If [B] were here next to [C], [A] couldn't be left of it. Since
+					// [A] is left of it, [B] can't be here"
+					const int SideCrossed = TheClue->m_HorizontalType == eHorizontalType::SpanNotLeft ? 0 : 2;
+					const int CrossedCol = SideCrossed == A ? PinA : PinB;
+					const int RealCol = SideCrossed == A ? PinB : PinA;
+					if (bSpanNotSide && Subject == 1 && FMath::Abs(CrossedCol - Col) == 1 && RealCol == 2 * Col - CrossedCol)
+					{
+						const TCHAR* SideWord = CrossedCol < Col ? TEXT("left") : TEXT("right");
+						Help.AddText(TEXT("If"));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("were here next to"));
+						Help.AddIcon(SlotRows[2 - SideCrossed], SlotIcons[2 - SideCrossed]);
+						Help.AddText(TEXT(","));
+						Help.AddIcon(SlotRows[SideCrossed], SlotIcons[SideCrossed]);
+						Help.AddText(FString::Printf(TEXT("couldn't be %s of it. Since"), SideWord));
+						Help.AddIcon(SlotRows[SideCrossed], SlotIcons[SideCrossed]);
+						Help.AddText(FString::Printf(TEXT("is %s of it,"), SideWord));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("can't be here"));
+						bExplained = true;
+					}
+					else if ((bShares || !ThreeSlotsHold(*TheClue, Cols, Size)) && TheClue->m_Type == eClueType::Horizontal
+						&& TheClue->m_HorizontalType == eHorizontalType::NextToEitherOr && !bShares)
+					{
+						// Either Neighbor ([B] next to [A] or [C], not both), the other two placed
+						auto Beside = [](int X, int Y) { return FMath::Abs(X - Y) == 1; };
+						const int OtherEnd = Subject == 0 ? 2 : 0;
+						const int MainCol = Subject == 1 ? Col : (A == 1 ? PinA : PinB);
+						const int EndCol = Subject == 1 ? INDEX_NONE : (A == OtherEnd ? PinA : PinB);
+						if (Subject == 1 && Beside(PinA, Col) && Beside(PinB, Col))
+						{
+							// "If [B] were here, it would be next to both [A] and [C]"
+							Help.AddText(TEXT("If"));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("were here, it would be next to both"));
+							Help.AddIcon(SlotRows[0], SlotIcons[0]);
+							Help.AddText(TEXT("and"));
+							Help.AddIcon(SlotRows[2], SlotIcons[2]);
+							bExplained = true;
+						}
+						else if (Subject != 1 && Beside(MainCol, Col) && Beside(MainCol, EndCol))
+						{
+							// "If [A] were here, [B] would be next to both [A] and [C]"
+							Help.AddText(TEXT("If"));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("were here,"));
+							Help.AddIcon(SlotRows[1], SlotIcons[1]);
+							Help.AddText(TEXT("would be next to both"));
+							Help.AddIcon(SlotRows[0], SlotIcons[0]);
+							Help.AddText(TEXT("and"));
+							Help.AddIcon(SlotRows[2], SlotIcons[2]);
+							bExplained = true;
+						}
+						else if (Subject != 1 && !Beside(MainCol, EndCol) && !Beside(MainCol, Col))
+						{
+							// [B] isn't next to [A] (also in the same column), said as when [B] can only be where [A] can't be next to it:
+							// "[B] can't be next to [A], so [B] has to be next to [C]. [C] can't be here because there's no [B] next
+							// to this column."
+							Help.AddIcon(SlotRows[1], SlotIcons[1]);
+							Help.AddText(TEXT("can't be next to"));
+							Help.AddIcon(SlotRows[OtherEnd], SlotIcons[OtherEnd]);
+							Help.AddText(TEXT(", so"));
+							Help.AddIcon(SlotRows[1], SlotIcons[1]);
+							Help.AddText(TEXT("has to be next to"));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("."));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("can't be here because there's no"));
+							Help.AddIcon(SlotRows[1], SlotIcons[1]);
+							Help.AddText(TEXT("next to this column."));
+							bExplained = true;
+						}
+					}
+					if (!bExplained && (bShares || !ThreeSlotsHold(*TheClue, Cols, Size)))
 					{
 						Help.AddIcon(SlotRows[A], SlotIcons[A]);
 						if (PinA == PinB)
@@ -1213,11 +1508,11 @@ FClueHelp UHint::GetExplanation()
 				}
 				else
 				{
-					// "One of [Rocking Horse] and [Star Flower] would have to be directly right of this column, but neither
+					// "Either [Rocking Horse] or [Star Flower] would have to be directly right of this column, but neither
 					// can be, so [Dagger] can't be here"
-					Help.AddText(TEXT("One of"));
+					Help.AddText(TEXT("Either"));
 					Help.AddIcon(SlotRows[A], SlotIcons[A]);
-					Help.AddText(TEXT("and"));
+					Help.AddText(TEXT("or"));
 					Help.AddIcon(SlotRows[B], SlotIcons[B]);
 					Help.AddText(FString::Printf(TEXT("would have to be %s, but neither can be, so"), *Place));
 				}
@@ -1296,8 +1591,18 @@ FClueHelp UHint::GetExplanation()
 
 			if (Arrangements.Num() > 0 && !bExplained)
 			{
-				// A column every arrangement fills, that neither of them can be in
-				for (int Spot = 0; Spot < Size && !bExplained; Spot++)
+				// A column every arrangement fills, that neither of them can be in. Not for Between, which never says
+				// how far away its icons are: the side check below says it ("right of this column")
+				const bool bBetween = TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::Between;
+				// Nor for Span With a Not's crossed-out icon: the clue never needs the others near it, so "would have to
+				// be in this column" is no reason for it
+				const bool bCrossedSubject = TheClue->m_Type == eClueType::Horizontal
+					&& ((TheClue->m_HorizontalType == eHorizontalType::SpanNotLeft && Subject == 0)
+						|| (TheClue->m_HorizontalType == eHorizontalType::SpanNotRight && Subject == 2));
+				// Either Neighbor only has words for a spot two or more columns away ("If [B] were here, it would be next
+				// to one of [A] and [C], and the other would have to be ..."); otherwise its own reasons below say it
+				const bool bEitherNeighbor = TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NextToEitherOr;
+				for (int Spot = 0; Spot < Size && !bExplained && !bBetween && !bCrossedSubject; Spot++)
 				{
 					bool bAlwaysFilled = true, bAFits = false, bBFits = false;
 					for (const TPair<int, int>& Arrangement : Arrangements)
@@ -1306,12 +1611,13 @@ FClueHelp UHint::GetExplanation()
 						bAFits |= Arrangement.Key == Spot;
 						bBFits |= Arrangement.Value == Spot;
 					}
-					if (bAlwaysFilled && !(bAFits && CanA.Contains(Spot)) && !(bBFits && CanB.Contains(Spot)))
+					if (bAlwaysFilled && !(bAFits && CanA.Contains(Spot)) && !(bBFits && CanB.Contains(Spot))
+						&& !(bEitherNeighbor && FMath::Abs(Spot - Col) <= 1))
 						Neither(DescribeColumn(Spot, Col), Spot);
 				}
 
 				// A side every arrangement puts one of them on, that neither of them can be on
-				for (int Side = -1; Side <= 1 && !bExplained; Side += 2)
+				for (int Side = -1; Side <= 1 && !bExplained && !bCrossedSubject && !bEitherNeighbor; Side += 2)
 				{
 					auto OnSide = [&](int Column) { return Side < 0 ? Column < Col : Column > Col; };
 					bool bAlwaysUsed = true, bAny = false;
@@ -1349,6 +1655,124 @@ FClueHelp UHint::GetExplanation()
 					const TArray<int>& CanSecond = Pass == 0 ? CanB : CanA;
 					if (CanSecond.Contains(SecondSpots[0]))
 						continue;
+
+					// Span With a Not, the crossed-out icon placed two columns from the real neighbor here, the middle unable
+					// to go on the far side: "If [C] were here next to [B], [A] would certainly be two columns away so [C] can't go here"
+					const bool bCrossedFirst = TheClue->m_Type == eClueType::Horizontal
+						&& ((TheClue->m_HorizontalType == eHorizontalType::SpanNotLeft && First == 0)
+							|| (TheClue->m_HorizontalType == eHorizontalType::SpanNotRight && First == 2));
+					if (bCrossedFirst && Second == 1 && FMath::Abs(Spots[0] - Col) == 2)
+					{
+						Help.AddText(TEXT("If"));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("were here next to"));
+						Help.AddIcon(SlotRows[1], SlotIcons[1]);
+						Help.AddText(TEXT(","));
+						Help.AddIcon(SlotRows[First], SlotIcons[First]);
+						Help.AddText(TEXT("would certainly be two columns away so"));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("can't go here"));
+						bExplained = true;
+						continue;
+					}
+
+					// Either Neighbor, the subject the middle icon, both ends only next to it: "If [B] were here, it would be next
+					// to both [A] and [C]"
+					if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NextToEitherOr && Subject == 1)
+					{
+						bool bBothNext = true;
+						for (int End = 0; End <= 2; End += 2)
+						{
+							bool bAny = false;
+							for (int c : Possible(SlotRows[End], SlotIcons[End]))
+							{
+								if (SlotRows[End] == Row && c == Col)
+									continue;
+								bAny = true;
+								bBothNext &= FMath::Abs(c - Col) == 1;
+							}
+							bBothNext &= bAny;
+						}
+						if (bBothNext)
+						{
+							Help.AddText(TEXT("If"));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("were here, it would be next to both"));
+							Help.AddIcon(SlotRows[0], SlotIcons[0]);
+							Help.AddText(TEXT("and"));
+							Help.AddIcon(SlotRows[2], SlotIcons[2]);
+							bExplained = true;
+							continue;
+						}
+					}
+
+					// Either Neighbor, the subject an end, the other end with one column: go through the middle icon's columns.
+					// "If [B] is in column 6 next to [C], [A] can't be here. If [B] is anywhere else, [A] would be next to it
+					// and not here. Either way, [A] can't be here."
+					if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NextToEitherOr
+						&& Subject != 1 && Second == 1)
+					{
+						const int EndCol = Spots[0];
+						TArray<int> NextToEnd, Elsewhere;
+						for (int m : Possible(SlotRows[1], SlotIcons[1]))
+						{
+							if ((SlotRows[1] == Row && m == Col) || (SlotRows[1] == SlotRows[First] && m == EndCol))
+								continue;
+							(FMath::Abs(m - EndCol) == 1 ? NextToEnd : Elsewhere).Add(m);
+						}
+						if (NextToEnd.Num() > 0 && Elsewhere.Num() > 0)
+						{
+							Help.AddText(TEXT("If"));
+							Help.AddIcon(SlotRows[1], SlotIcons[1]);
+							Help.AddText(FString::Printf(TEXT("is in %s next to"), *ColumnList(NextToEnd)));
+							Help.AddIcon(SlotRows[First], SlotIcons[First]);
+							Help.AddText(TEXT(","));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("can't be here. If"));
+							Help.AddIcon(SlotRows[1], SlotIcons[1]);
+							Help.AddText(TEXT("is anywhere else,"));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("would be next to it and not here. Either way,"));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("can't be here."));
+							bExplained = true;
+							continue;
+						}
+						if (NextToEnd.Num() > 0 && Elsewhere.Num() == 0)
+						{
+							// Only columns next to the other end, and next to this one: "If [A] were here, [B] would be next to both
+							// [A] and [C]"
+							Help.AddText(TEXT("If"));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("were here,"));
+							Help.AddIcon(SlotRows[1], SlotIcons[1]);
+							Help.AddText(TEXT("would be next to both"));
+							Help.AddIcon(SlotRows[0], SlotIcons[0]);
+							Help.AddText(TEXT("and"));
+							Help.AddIcon(SlotRows[2], SlotIcons[2]);
+							bExplained = true;
+							continue;
+						}
+						if (NextToEnd.Num() == 0 && Elsewhere.Num() > 0)
+						{
+							// No column next to the other end: "[B] can't be next to [C], so [B] has to be next to [A]. [A] can't be
+							// here because there's no [B] next to this column."
+							Help.AddIcon(SlotRows[1], SlotIcons[1]);
+							Help.AddText(TEXT("can't be next to"));
+							Help.AddIcon(SlotRows[First], SlotIcons[First]);
+							Help.AddText(TEXT(", so"));
+							Help.AddIcon(SlotRows[1], SlotIcons[1]);
+							Help.AddText(TEXT("has to be next to"));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("."));
+							Help.AddIcon(Row, Icon);
+							Help.AddText(TEXT("can't be here because there's no"));
+							Help.AddIcon(SlotRows[1], SlotIcons[1]);
+							Help.AddText(TEXT("next to this column."));
+							bExplained = true;
+							continue;
+						}
+					}
 
 					// "[Rocking Horse] can only be directly left of this column, and there's no [Star Flower] directly right of it, so [Dagger] can't be here"
 					Help.AddIcon(SlotRows[First], SlotIcons[First]);
@@ -1409,72 +1833,64 @@ FClueHelp UHint::GetExplanation()
 							Text += (i == Cols.Num() - 1 ? TEXT(" or ") : TEXT(", ")) + FString::FromInt(Cols[i] + 1);
 						return Text;
 					};
-					// Both kinds of column: "If [M] is in column 5, [O] is next to it, so [S] can't be next to it too. If it's in
-					// column 1, [O] can't be next to it, so [S] has to be. Either way, [S] can't be here". One kind: "[M] can
-					// only be in column 3, where [O] is next to it, so [S] can't be next to it too, and can't be here"
-					// The subject here takes a column the main icon could have (the same row): those columns hold only with the
-					// subject here, so say so. "If [Frog] were here, [Snail] could only be in column 3, where [Bomb] is next to
-					// it, so [Frog] couldn't be next to it too. [Frog] can't be here"
+					// Both kinds of column: "If [M] is in column 5 next to [O], [S] can't be here. If [M] is anywhere else, [S] would
+					// be next to it and not here. Either way, [S] can't be here." Only next to [O]: "[O] has to be next to [M].
+					// Because of this, [S] can't be next to [M]."
 					const bool bBoth = BothCols.Num() > 0 && NeitherCols.Num() > 0;
-					const bool bTaken = SlotRows[MainSlot] == Row && CanMain.Contains(Col);
-					if (bTaken)
-					{
-						Help.AddText(TEXT("If"));
-						Help.AddIcon(Row, Icon);
-						Help.AddText(TEXT("were here,"));
-						if (bBoth)
-						{
-							Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
-							Help.AddText(TEXT("couldn't be here too."));
-						}
-					}
-					if (BothCols.Num() > 0)
-					{
-						if (bBoth)
-							Help.AddText(TEXT("If"));
-						Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
-						Help.AddText((bBoth ? TEXT("is in ") : bTaken ? TEXT("could only be in ") : TEXT("can only be in ")) + Columns(BothCols)
-							+ (bBoth ? TEXT(",") : TEXT(", where")));
-						Help.AddIcon(SlotRows[OtherSlot], SlotIcons[OtherSlot]);
-						Help.AddText(TEXT("is next to it, so"));
-						Help.AddIcon(Row, Icon);
-						Help.AddText(bBoth ? TEXT("can't be next to it too.")
-							: bTaken ? TEXT("couldn't be next to it too.") : TEXT("can't be next to it too, and can't be here"));
-					}
-					if (NeitherCols.Num() > 0)
-					{
-						if (bBoth)
-							Help.AddText(FString::Printf(TEXT("If it's in %s,"), *Columns(NeitherCols)));
-						else
-						{
-							Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
-							Help.AddText((bTaken ? TEXT("could only be in ") : TEXT("can only be in ")) + Columns(NeitherCols) + TEXT(", where"));
-						}
-						Help.AddIcon(SlotRows[OtherSlot], SlotIcons[OtherSlot]);
-						Help.AddText(TEXT("can't be next to it, so"));
-						Help.AddIcon(Row, Icon);
-						Help.AddText(bBoth ? TEXT("has to be.")
-							: bTaken ? TEXT("would have to be next to it, but it wouldn't be.") : TEXT("has to be next to it, and can't be here"));
-					}
 					if (bBoth)
 					{
-						Help.AddText(TEXT("Either way,"));
+						// "If [B] is in column 6 next to [C], [A] can't be here. If [B] is anywhere else, [A] would be next to it
+						// and not here. Either way, [A] can't be here."
+						Help.AddText(TEXT("If"));
+						Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
+						Help.AddText(FString::Printf(TEXT("is in %s next to"), *Columns(BothCols)));
+						Help.AddIcon(SlotRows[OtherSlot], SlotIcons[OtherSlot]);
+						Help.AddText(TEXT(","));
 						Help.AddIcon(Row, Icon);
-						Help.AddText(TEXT("can't be here"));
+						Help.AddText(TEXT("can't be here. If"));
+						Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
+						Help.AddText(TEXT("is anywhere else,"));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("would be next to it and not here. Either way,"));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("can't be here."));
 					}
-					else if (bTaken)
+					else if (BothCols.Num() > 0)
 					{
+						// "[A] has to be next to [B]. Because of this, [C] can't be next to [B]."
+						Help.AddIcon(SlotRows[OtherSlot], SlotIcons[OtherSlot]);
+						Help.AddText(TEXT("has to be next to"));
+						Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
+						Help.AddText(TEXT(". Because of this,"));
 						Help.AddIcon(Row, Icon);
-						Help.AddText(TEXT("can't be here"));
+						Help.AddText(TEXT("can't be next to"));
+						Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
+						Help.AddText(TEXT("."));
+					}
+					else
+					{
+						// "[B] can't be next to [A], so [B] has to be next to [C]. [C] can't be here because there's no [B] next to
+						// this column."
+						Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
+						Help.AddText(TEXT("can't be next to"));
+						Help.AddIcon(SlotRows[OtherSlot], SlotIcons[OtherSlot]);
+						Help.AddText(TEXT(", so"));
+						Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
+						Help.AddText(TEXT("has to be next to"));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("."));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("can't be here because there's no"));
+						Help.AddIcon(SlotRows[MainSlot], SlotIcons[MainSlot]);
+						Help.AddText(TEXT("next to this column."));
 					}
 					bExplained = true;
 				}
 			}
 
 			// Next to either, the subject the middle icon: here, each option would be next to it wherever it can still
-			// go (both: too many), or neither could be. "If [Hibiscus] were here, [Baseball] would be next to it (it can
-			// only be in column 3), and so would [Cosmos] (it can only be in column 5). It can't be next to both, so
-			// [Hibiscus] can't be here"
+			// go (both: too many), or neither could be. "If [Hibiscus] were here, it would be next to both [Baseball] and
+			// [Cosmos]"
 			if (!bExplained && TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NextToEitherOr
 				&& Subject == 1)
 			{
@@ -1493,24 +1909,14 @@ FClueHelp UHint::GetExplanation()
 						bNever[k] &= FMath::Abs(c - Col) != 1;
 					}
 				}
-				auto Columns = [](const TArray<int>& Cols)
-				{
-					FString Text = FString::Printf(TEXT("column %d"), Cols[0] + 1);
-					for (int i = 1; i < Cols.Num(); i++)
-						Text += (i == Cols.Num() - 1 ? TEXT(" or ") : TEXT(", ")) + FString::FromInt(Cols[i] + 1);
-					return Text;
-				};
 				if (Spots[0].Num() > 0 && Spots[1].Num() > 0 && bAlways[0] && bAlways[1])
 				{
 					Help.AddText(TEXT("If"));
 					Help.AddIcon(Row, Icon);
-					Help.AddText(TEXT("were here,"));
+					Help.AddText(TEXT("were here, it would be next to both"));
 					Help.AddIcon(SlotRows[0], SlotIcons[0]);
-					Help.AddText(FString::Printf(TEXT("would be next to it (it can only be in %s), and so would"), *Columns(Spots[0])));
+					Help.AddText(TEXT("and"));
 					Help.AddIcon(SlotRows[2], SlotIcons[2]);
-					Help.AddText(FString::Printf(TEXT("(it can only be in %s). It can't be next to both, so"), *Columns(Spots[1])));
-					Help.AddIcon(Row, Icon);
-					Help.AddText(TEXT("can't be here"));
 					bExplained = true;
 				}
 				else if (bNever[0] && bNever[1])
@@ -1687,7 +2093,20 @@ FClueHelp UHint::GetExplanation()
 
 				// As for one partner: the two of them have to point the subject somewhere (at most half the columns)
 				const bool bPositive = IsPositivePair(*TheClue, Subject, A) && IsPositivePair(*TheClue, Subject, B);
-				if (Fits.Contains(Col) && bOthersGone && (Fits.Num() == 1 || (bPositive && Fits.Num() * 2 <= Size)))
+				// Not for Span With a Not: with both partners placed, the crossed-out icon only rules a column out; the
+				// placement follows from that, so the walk below makes the hint that removal
+				// Nor for Gap Without: its crossed-out middle icon only rules a column out too, and with the two ends
+				// placed, one end alone places the other ("This is the only place [C] can be two columns from [A]")
+				const bool bSpanNot = TheClue->m_Type == eClueType::Horizontal
+					&& (TheClue->m_HorizontalType == eHorizontalType::SpanNotLeft || TheClue->m_HorizontalType == eHorizontalType::SpanNotRight
+						|| TheClue->m_HorizontalType == eHorizontalType::SpanNotMid
+						// Nor for Chain: one neighbor in the chain places the icon ("This is the only place [C] can be
+						// right of [B]")
+						|| TheClue->m_HorizontalType == eHorizontalType::Chain
+						// Nor for Either Neighbor: one partner places the icon ("[B] is in column 3, and this is the only
+						// [A] or [C] that can be next to it, so [A] goes here")
+						|| TheClue->m_HorizontalType == eHorizontalType::NextToEitherOr);
+				if (!bSpanNot && Fits.Contains(Col) && bOthersGone && (Fits.Num() == 1 || (bPositive && Fits.Num() * 2 <= Size)))
 				{
 					// Either-or clues placing the main icon: say what it needs rather than where the options are.
 					// "[Top] shares a column with [A] or [B], so it's in column 1 or 4. There's no [Top] in column 1,
@@ -1708,48 +2127,43 @@ FClueHelp UHint::GetExplanation()
 					}
 					else
 					{
-						// "[Daisy] is in column 1 and [Rose] is in column 4, so ..."
-						const int First = PlacedA <= PlacedB ? A : B;
-						const int Second = First == A ? B : A;
-						Help.AddIcon(SlotRows[First], SlotIcons[First]);
-						Help.AddText(FString::Printf(TEXT("is in column %d and"), PlacedColumn(SlotRows[First], SlotIcons[First]) + 1));
-						Help.AddIcon(SlotRows[Second], SlotIcons[Second]);
-						Help.AddText(FString::Printf(TEXT("is in column %d, so"), PlacedColumn(SlotRows[Second], SlotIcons[Second]) + 1));
-
-						if (Gone.Num() == 0)
-						{
-							// "... so this is the only column where [Bomb] fits the clue"
-							Help.AddText(TEXT("this is the only column where"));
-							Help.AddIcon(Row, Icon);
-							Help.AddText(TEXT("fits the clue"));
-						}
-						else
-						{
-							// "... so [Bomb] has to be right of column 4. There's no [Bomb] in column 6, so it goes here".
-							// The place relative to whichever partner it can be described from, else the columns.
-							FString Place;
-							for (int Partner : { Second, First })
-							{
-								const int PartnerCol = Partner == A ? PlacedA : PlacedB;
-								TArray<int> All;
-								for (int c = 0; c < Size; c++)
-									All.Add(c);
-								Place = DescribePlace(Fits, PartnerCol, Size, GetPlaceWords(*TheClue), All);
-								if (!Place.IsEmpty())
-								{
-									Place.ReplaceInline(TEXT("this column"), *FString::Printf(TEXT("column %d"), PartnerCol + 1));
-									Place.ReplaceInline(TEXT("this one"), *FString::Printf(TEXT("column %d"), PartnerCol + 1));
-									break;
-								}
-							}
-							Help.AddIcon(Row, Icon);
-							Help.AddText(FString::Printf(TEXT("has to be %s. There's no"), Place.IsEmpty() ? *(TEXT("in ") + ColumnList(Fits)) : *Place));
-							Help.AddIcon(Row, Icon);
-							Help.AddText(FString::Printf(TEXT("in %s, so it goes here"), *ColumnList(Gone)));
-						}
+						// "[Daisy] is in column 1 and [Rose] is in column 4, so this is the only place [Bomb] fits the clue".
+						// The same when other columns fit the clue but are gone from the board: this is the one left.
+						// The partners in the clue's order, so it reads the same wherever they are.
+						Help.AddIcon(SlotRows[A], SlotIcons[A]);
+						Help.AddText(FString::Printf(TEXT("is in column %d and"), PlacedA + 1));
+						Help.AddIcon(SlotRows[B], SlotIcons[B]);
+						Help.AddText(FString::Printf(TEXT("is in column %d, so this is the only place"), PlacedB + 1));
+						Help.AddIcon(Row, Icon);
+						Help.AddText(TEXT("fits the clue"));
 						bExplained = true;
 					}
 				}
+			}
+		}
+
+		// Span with the middle placed next to this column: the two ends go on either side of it, so an end goes where
+		// the other end can't. "[A] and [C] go on either side of [B], and there's no [C] in this column, so [A] goes here"
+		if (!bExplained && TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::Span
+			&& SlotRows.Num() == 3 && Subject != 1)
+		{
+			const int Third = 2 - Subject;
+			const int Middle = PlacedColumn(SlotRows[1], SlotIcons[1]);
+			const int OtherSide = 2 * Middle - Col;
+			if (Middle >= 0 && FMath::Abs(Middle - Col) == 1 && OtherSide >= 0 && OtherSide < Size
+				&& !Board[SlotRows[Third]].m_Cells[Col].m_bValues[SlotIcons[Third]])
+			{
+				Help.AddIcon(SlotRows[0], SlotIcons[0]);
+				Help.AddText(TEXT("and"));
+				Help.AddIcon(SlotRows[2], SlotIcons[2]);
+				Help.AddText(TEXT("go on either side of"));
+				Help.AddIcon(SlotRows[1], SlotIcons[1]);
+				Help.AddText(TEXT(", and there's no"));
+				Help.AddIcon(SlotRows[Third], SlotIcons[Third]);
+				Help.AddText(TEXT("in this column, so"));
+				Help.AddIcon(Row, Icon);
+				Help.AddText(TEXT("goes here"));
+				bExplained = true;
 			}
 		}
 
@@ -1761,6 +2175,24 @@ FClueHelp UHint::GetExplanation()
 
 			const int Placed = PlacedColumn(SlotRows[Other], SlotIcons[Other]);
 			if (Placed < 0)
+				continue;
+
+			// Not Next To only rules the subject out of the columns next to the partner: placing it somewhere else
+			// follows from those steps, so the walk below makes the hint one of them
+			if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NotNextTo)
+				continue;
+
+			// Span With a Not or Gap Without, the crossed-out icon and another: one only rules the other out of a
+			// column, so the same
+			if (TheClue->m_Type == eClueType::Horizontal && !IsPositivePair(*TheClue, Subject, Other)
+				&& (TheClue->m_HorizontalType == eHorizontalType::SpanNotLeft || TheClue->m_HorizontalType == eHorizontalType::SpanNotRight
+					|| TheClue->m_HorizontalType == eHorizontalType::SpanNotMid))
+				continue;
+
+			// Either Neighbor, its two ends: one only places the other through where the middle icon can go, so the walk
+			// below makes the hint a removal ("If [B] is in column 2 next to [A], [C] can't be here. ...")
+			if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NextToEitherOr
+				&& Subject != 1 && Other != 1)
 				continue;
 
 			const TArray<int> SubjectColumns = Allowed(Other, Placed, Subject);
@@ -1777,8 +2209,8 @@ FClueHelp UHint::GetExplanation()
 
 			if (SubjectColumns.Num() > 1)
 			{
-				// "[Horse] is in column 4, so [Banana] would have to be in column 2 or 6. There's no [Banana] in
-				// column 6, so it goes here"
+				// The partner is placed, and the subject's other columns the clue allows from there are gone.
+				// "This is the only place [Banana] can be next to [Horse], so it goes here"
 				const TArray<int> Can = Possible(Row, Icon);
 				TArray<int> Gone = SubjectColumns;
 				Gone.Remove(Col);
@@ -1788,21 +2220,80 @@ FClueHelp UHint::GetExplanation()
 				if (!bOthersGone)
 					continue;
 
-				Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
-				Help.AddText(Where(Placed));
-				Help.AddIcon(Row, Icon);
-				Help.AddText(FString::Printf(TEXT("would have to be in %s. There's no"), *ColumnList(SubjectColumns)));
-				Help.AddIcon(Row, Icon);
-				Help.AddText(FString::Printf(TEXT("in %s, so it goes here"), *ColumnList(Gone)));
+				if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NotLeftOf)
+				{
+					// "This is the only place where [A] is not left of [B]", placing either of them
+					Help.AddText(TEXT("This is the only place where"));
+					Help.AddIcon(SlotRows[0], SlotIcons[0]);
+					Help.AddText(TEXT("is not left of"));
+					Help.AddIcon(SlotRows[1], SlotIcons[1]);
+					bExplained = true;
+					continue;
+				}
+				if (const FString Relation = DescribeRelation(*TheClue, Subject, Other); !Relation.IsEmpty())
+				{
+					// "This is the only place [Banana] can be next to [Horse], so it goes here"
+					Help.AddText(TEXT("This is the only place"));
+					Help.AddIcon(Row, Icon);
+					Help.AddText(FString::Printf(TEXT("can be %s"), *Relation));
+					Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
+					Help.AddText(TEXT(", so it goes here"));
+				}
+				else
+				{
+					// "[Horse] is in column 4, so this is the only place [Banana] fits the clue"
+					Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
+					Help.AddText(FString::Printf(TEXT("is in column %d, so this is the only place"), Placed + 1));
+					Help.AddIcon(Row, Icon);
+					Help.AddText(TEXT("fits the clue"));
+				}
 				bExplained = true;
 				continue;
 			}
 
-			// "[Daisy] is in this column, so [Pear] goes here too" / "[Daisy] is in column 3, so [Top] goes here"
+			if (Placed != Col)
+			{
+				if (TheClue->m_Type == eClueType::Horizontal && TheClue->m_HorizontalType == eHorizontalType::NotLeftOf)
+				{
+					// "This is the only place where [A] is not left of [B]", placing either of them
+					Help.AddText(TEXT("This is the only place where"));
+					Help.AddIcon(SlotRows[0], SlotIcons[0]);
+					Help.AddText(TEXT("is not left of"));
+					Help.AddIcon(SlotRows[1], SlotIcons[1]);
+					bExplained = true;
+					continue;
+				}
+				if (const FString Relation = DescribeRelation(*TheClue, Subject, Other); !Relation.IsEmpty())
+				{
+					// The one column the clue allows from there: "This is the only place [Top] can be directly right
+					// of [Daisy], so it goes here"
+					Help.AddText(TEXT("This is the only place"));
+					Help.AddIcon(Row, Icon);
+					Help.AddText(FString::Printf(TEXT("can be %s"), *Relation));
+					Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
+					Help.AddText(TEXT(", so it goes here"));
+					bExplained = true;
+					continue;
+				}
+			}
+
+			if (Placed != Col)
+			{
+				// No fixed relation to name (a "not", or the middle of Between): "[Daisy] is in column 3, so this is the
+				// only place [Top] fits the clue", as when other columns fit but are gone
+				Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
+				Help.AddText(FString::Printf(TEXT("is in column %d, so this is the only place"), Placed + 1));
+				Help.AddIcon(Row, Icon);
+				Help.AddText(TEXT("fits the clue"));
+				bExplained = true;
+				continue;
+			}
+
+			// "[Daisy] is in this column, so [Pear] goes here too"
 			Help.AddIcon(SlotRows[Other], SlotIcons[Other]);
 			Help.AddText(Where(Placed));
 			Help.AddIcon(Row, Icon);
-			Help.AddText(Placed == Col ? TEXT("goes here too") : TEXT("goes here"));
+			Help.AddText(TEXT("goes here too"));
 			bExplained = true;
 		}
 

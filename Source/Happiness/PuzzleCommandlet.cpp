@@ -460,7 +460,16 @@ namespace
 								else
 									Piece.AppendChar(Ch);
 							}
-							Template += (Template.IsEmpty() ? TEXT("") : TEXT(" ")) + Piece;
+							// One kind however many columns it lists ("column N", "column N or N", "columns N and N")
+							while (Piece.ReplaceInline(TEXT("N, N"), TEXT("N")) > 0) {}
+							Piece.ReplaceInline(TEXT("N or N"), TEXT("N"));
+							Piece.ReplaceInline(TEXT("N and N"), TEXT("N"));
+							// One kind however far a place is ("two columns right of this one", "three columns ...")
+							for (const TCHAR* Count : { TEXT("two columns"), TEXT("three columns"), TEXT("four columns"), TEXT("five columns"), TEXT("six columns"), TEXT("seven columns") })
+								Piece.ReplaceInline(Count, TEXT("N columns"));
+							// Punctuation joins the icon before it, as the hint window shows it
+							const bool bPunctuation = Piece.StartsWith(TEXT(",")) || Piece.StartsWith(TEXT("."));
+							Template += (Template.IsEmpty() || bPunctuation ? TEXT("") : TEXT(" ")) + Piece;
 							continue;
 						}
 						FString Role = TEXT("X");

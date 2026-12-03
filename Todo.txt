@@ -20,13 +20,8 @@ IPad: 2256 x 1488
 --- Design Tasks ---
 
 --- Claude tasks ---
-Hint pass: review every hint explanation (Hint.cpp) for wording that states a hypothetical as fact or skips a step (e.g. Next To Either's "can only be in column 3" that held only with the tested icon in its cell)
-Save import/export
-Percentage completion
-Playtimes
 
 --- Codex Tasks ---
-Icon Set Token Art
 
 --- Store Product IDs (create in Play Console and App Store Connect) ---
 Remove Ads (non-consumable):	remove_ads
