@@ -238,9 +238,38 @@ Tools/hint_audit.sh [-auditseeds=N]                           # hint audit page:
 Tools/puzzle.sh -seeds=1-50 -size=6 -only=NextTo,Span | -exclude=Chain   # free play clue selection
 ```
 
+Generation's solvability checks skip clues whose inputs have not changed. Constraint clues track row/icon revisions;
+legacy analyzers conservatively track entire rows. Revisions are local to each solve, and captured before evaluation
+so a clue's own deductions keep it dirty. Add `-nodirtyclues` to use the original full-scan solver. Compare seeded
+`-mode=show` outputs with/without that flag when changing this optimization; solutions, ordered clues and solve
+results must match (timings will differ).
+
 Each puzzle is solved twice (full clue analysis, and hint by hint with every hint checked against the
 solution). A healthy run shows `hintFail=0 withErrors=0`; with `-explain`, the `EXPLAIN` line should report 0
 unexplained hints. Difficulty: 0 easy, 1 normal, 2 hard. Sizes 3–8.
+
+### Pre-generated Master pool
+
+`Tools/build_master_pool.py` builds `HappinessClassic/MasterPuzzlePoolData.inl`: 100 single candidates for each
+Master clue/stage, retaining the 20 with most solve steps (rating, then source seed break ties), hardest first.
+Only the 760 generation seeds are compiled into the game (3,040 bytes); selected puzzles are regenerated once.
+No solutions, clue lists or cached ratings are shipped in the table, and no assets or loose files need cooking.
+Close this checkout's editor and build HappinessEditor before generation, then run:
+
+```
+python Tools/build_master_pool.py --workers 4
+# Incrementally rebuild HappinessEditor to include the generated table, then:
+python Tools/build_master_pool.py --verify --workers 4
+Tools/puzzle.sh -masterpooltest
+```
+
+The commandlet's `-nomasterpool` bypasses seed selection. `-masterpoolout=<path>` exports full candidate records;
+combined, they use the original contiguous sample-seed range. `--reuse-finished` resumes interrupted batches.
+Raw candidates, selected records and validation reports stay in `Saved/MasterPool`. `--write-selected` rewrites
+the seed table from those existing selected records without generating candidates again. Regenerate deliberately
+when changing clue encoding, Master stage definitions or difficulty scoring. Full pool verification compares
+solutions, ordered clue IDs, score, solve steps and RNG state with the selected offline candidates and runs
+the ordinary analyze/hint validation. Counter 20 and above use new live seeds beyond the sample range.
 
 ## Testing in the game
 

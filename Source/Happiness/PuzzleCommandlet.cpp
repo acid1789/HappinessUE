@@ -7,6 +7,9 @@
 #include "HappinessClassic/CampaignProgress.h"
 #include "HappinessClassic/DailyPuzzle.h"
 #include "HappinessClassic/PuzzleSlots.h"
+#include "HappinessClassic/SaveTransfer.h"
+#include "HappinessClassic/PlayerStats.h"
+#include "HappinessClassic/MasterPuzzlePool.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/OutputDevice.h"
@@ -576,6 +579,27 @@ int32 UPuzzleCommandlet::Main(const FString& Params)
 	FParse::Value(Cmd, TEXT("mode="), Mode);
 	FParse::Value(Cmd, TEXT("out="), OutPath);
 #if WITH_EDITOR
+	if (FParse::Param(Cmd, TEXT("masterpooltest")))
+	{
+		FString Report;
+		const bool Passed = FMasterPuzzlePool::Test(Report);
+		FFileHelper::SaveStringToFile(Report, *OutPath);
+		return Passed ? 0 : 1;
+	}
+	if (FParse::Param(Cmd, TEXT("playerstats")))
+	{
+		FString Report;
+		const bool Passed = UPlayerStatsSubsystem::TestStats(Report);
+		FFileHelper::SaveStringToFile(Report, *OutPath);
+		return Passed ? 0 : 1;
+	}
+	if (FParse::Param(Cmd, TEXT("savetransfer")))
+	{
+		FString Report;
+		const bool Passed = FSaveTransfer::TestJson(Report);
+		FFileHelper::SaveStringToFile(Report, *OutPath);
+		return Passed ? 0 : 1;
+	}
 	if (FParse::Param(Cmd, TEXT("saveresume")))
 	{
 		FString Report;
@@ -834,6 +858,8 @@ int32 UPuzzleCommandlet::Main(const FString& Params)
 	int32 RatingFails = 0, HardestClueCounts[256] = {};
 	double RatingTime = 0.0;
 	double GenTime = 0.0;
+	FString MasterPoolOut, MasterPoolJson;
+	FParse::Value(Cmd, TEXT("masterpoolout="), MasterPoolOut);
 	const double StartTime = FPlatformTime::Seconds();
 
 	for (int32 Seed = SeedMin; Seed <= SeedMax; Seed++)
@@ -843,12 +869,14 @@ int32 UPuzzleCommandlet::Main(const FString& Params)
 
 		TStrongObjectPtr<UPuzzle> Puzzle(NewObject<UPuzzle>(GetTransientPackage()));
 		UPuzzle& P = *Puzzle;
+		P.bUseClueDirtyTracking = !FParse::Param(Cmd, TEXT("nodirtyclues"));
+		P.bUseMasterPuzzlePool = !FParse::Param(Cmd, TEXT("nomasterpool"));
 
 		double T0 = FPlatformTime::Seconds();
 		if (bCampaign)
 		{
 			P.m_LessonClueBiasOverride = LessonBias;
-			if (!P.InitCampaign(Stage >= 0 ? UCampaignSubsystem::GetGenerationSeed(TrackMode, Lesson, Stage, Seed) : Seed, Size, Diff, Lesson, TrackMode == ECampaignMode::Campaign,
+			if (!P.InitCampaign(Stage >= 0 ? UCampaignSubsystem::GetGenerationSeed(TrackMode, Lesson, Stage, Seed, MasterPoolOut.IsEmpty() || P.bUseMasterPuzzlePool) : Seed, Size, Diff, Lesson, TrackMode == ECampaignMode::Campaign,
 				Stage >= 0 ? UCampaignSubsystem::GetGenerationCandidates(TrackMode, Stage) : 1))
 				CampaignFails++;
 		}
@@ -856,6 +884,18 @@ int32 UPuzzleCommandlet::Main(const FString& Params)
 		{
 			P.m_ExcludedClues = ExcludedClues;
 			P.Init(Seed, Size, Diff);
+		}
+		if (!MasterPoolOut.IsEmpty())
+		{
+			const FPuzzleRating PoolRating = P.ComputeRating();
+			TArray<FString> Solution, Clues;
+			for (int32 Icon : P.m_Solution)
+				Solution.Add(FString::FromInt(Icon));
+			for (const UClue* Clue : P.m_Clues)
+				Clues.Add(FString::Printf(TEXT("%llu"), uint64(Clue->GetId())));
+			MasterPoolJson += FString::Printf(TEXT("{\"seed\":%d,\"lesson\":%d,\"difficulty\":%d,\"randomSeed\":%d,\"rating\":%.9g,\"steps\":%d,\"pooled\":%s,\"solution\":[%s],\"clues\":[%s]}\n"),
+				P.m_iSeed, int32(Lesson), Diff, P.m_Rand.GetCurrentSeed(), PoolRating.Rating, PoolRating.Steps,
+				P.bUsedMasterSeedPool ? TEXT("true") : TEXT("false"), *FString::Join(Solution, TEXT(",")), *FString::Join(Clues, TEXT(",")));
 		}
 		// A lesson tutorial's own puzzle (its seed and size, no stage): set up as the game sets it up
 		if (bCampaign && Stage < 0 && Seed == UCampaignSubsystem::GetLessonTutorialSeed(Lesson)
@@ -1075,6 +1115,8 @@ int32 UPuzzleCommandlet::Main(const FString& Params)
 	}
 
 	GLog->RemoveOutputDevice(&Errors);
+	if (!MasterPoolOut.IsEmpty() && !FFileHelper::SaveStringToFile(MasterPoolJson, *MasterPoolOut, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		return 1;
 
 	if (bCheckExamples)
 	{

@@ -9,14 +9,15 @@ class UCanvasPanel;
 class UFont;
 class UImage;
 class UTexture2D;
+class UTextBlock;
 class USoundBase;
 class UWidgetTree;
 
 /**
  * The player info panel, opened by tapping the player level badge's sun in the main menu (UHappinessModeWidget makes
  * it the first time). A window in the middle of the screen, clear of the sun (which stays up, above the dimmed menu):
- * Mastered Clues, two rows of the badge's twelve Master rewards (faint until earned), then Options (WBP_Options),
- * Game Rules (WBP_GameRules) and Icon Sets (UIconSetsPanel). The close button (top right), tapping outside the window, or the sun
+ * Mastered Clues: two rows of twelve Master rewards (faint until earned), a 2x2 menu grid (Options, Game Rules,
+ * Icon Sets, Stats), and an Import/Export footer. The close button (top right), tapping outside the window, or the sun
  * again, closes it.
  * Built in code, in the pause menu's garden style.
  */
@@ -61,6 +62,14 @@ private:
 	/** Class's screen, made over the whole menu the first time (Screen keeps it), then shown */
 	UUserWidget* OpenScreen(TObjectPtr<UUserWidget>& Screen, UClass* Class);
 	void PlaySound(USoundBase* Sound) const;
+	void ShowTransferMessage(const FString& Message);
+	UFUNCTION() void HandleImportClicked();
+	UFUNCTION() void HandleExportClicked();
+	bool bTransferring = false;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TransferMessage;
+	UPROPERTY(Transient) TObjectPtr<UButton> ImportButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> ExportButton;
+	UPROPERTY(Transient) TObjectPtr<UUserWidget> ImportDialog;
 
 	UFUNCTION()
 	void HandleCloseClicked();
@@ -74,6 +83,9 @@ private:
 	UFUNCTION()
 	void HandleIconSetsClicked();
 
+	UFUNCTION() void HandleStatsClicked();
+	UPROPERTY(Transient) TObjectPtr<UUserWidget> StatsWidget;
+
 	UPROPERTY() TObjectPtr<UTexture2D> PanelTexture;
 	UPROPERTY() TObjectPtr<UTexture2D> RewardAtlasTexture;
 	UPROPERTY() TObjectPtr<UFont> PanelFont;
@@ -81,6 +93,7 @@ private:
 	UPROPERTY() TObjectPtr<USoundBase> CancelSound;
 
 	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> Root;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CompletionText;
 	UPROPERTY(Transient) TArray<TObjectPtr<UImage>> Rewards;
 	UPROPERTY(Transient) TObjectPtr<UButton> OptionsButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> RulesButton;

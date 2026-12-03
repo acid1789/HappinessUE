@@ -1,4 +1,5 @@
 #include "CampaignProgress.h"
+#include "MasterPuzzlePool.h"
 #include "CampaignTree.h"
 #include "Puzzle.h"
 #include "HappinessSaveGame.h"
@@ -6,6 +7,7 @@
 #include "DailyPuzzle.h"
 #include "PuzzleSlots.h"
 #include "IconSets.h"
+#include "PlayerStats.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Engine/GameInstance.h"
@@ -284,6 +286,34 @@ int32 UCampaignSubsystem::GetNumStages()
 	return GetNumStagesFor(GetMode());
 }
 
+float UCampaignSubsystem::GetCompletionFraction(ECampaignMode Mode, bool bMaster) const
+{
+	const TArray<FStage>& Stages = bMaster ? GetMasterStages(Mode) : GetStages(Mode);
+	if (Stages.IsEmpty())
+	{
+		return 0.f;
+	}
+	const int32 Required = Stages.Last().Required;
+	const int32 Maximum = Required + (bMaster ? 4 : Mode == ECampaignMode::Lessons ? 3 : 1);
+	const auto& ProgressByLesson = Mode == ECampaignMode::Lessons ? Data.Lessons : Data.CampaignLessons;
+	int32 Earned = 0;
+	int32 Possible = 0;
+	for (const TArray<ECampaignLesson>& Column : UCampaignTree::GetColumns())
+	{
+		for (ECampaignLesson Lesson : Column)
+		{
+			Possible += Maximum;
+			if (const FLessonProgress* Progress = ProgressByLesson.Find(Lesson))
+			{
+				Earned += bMaster
+					? (Progress->bFinalCompleted ? FMath::Clamp(Progress->MasterPoints, 0, Maximum) : 0)
+					: (Progress->bFinalCompleted ? Maximum : FMath::Clamp(Progress->Points, 0, Required));
+			}
+		}
+	}
+	return Possible > 0 ? static_cast<float>(Earned) / Possible : 0.f;
+}
+
 int32 UCampaignSubsystem::GetMaxPoints()
 {
 	return GetStages(GetMode()).Last().Required;
@@ -343,6 +373,17 @@ FLessonProgress UCampaignSubsystem::GetLessonProgress(ECampaignLesson Lesson) co
 int32 UCampaignSubsystem::GetLessonPoints(ECampaignLesson Lesson) const
 {
 	return GetLessonProgress(Lesson).Points;
+}
+
+double UCampaignSubsystem::GetTotalPlaySeconds(ECampaignMode Mode) const
+{
+	const auto& ProgressByLesson = Mode == ECampaignMode::Lessons ? Data.Lessons : Data.CampaignLessons;
+	double Total = 0.0;
+	for (const auto& Entry : ProgressByLesson)
+	{
+		Total += FMath::Max(Entry.Value.PlaySeconds, 0.f);
+	}
+	return Total;
 }
 
 float UCampaignSubsystem::GetLessonPlaySeconds(ECampaignLesson Lesson) const
@@ -435,7 +476,7 @@ void UCampaignSubsystem::RequestLessonPuzzle(ECampaignLesson Lesson, int32 Stage
 	OnLessonPuzzleRequested.Broadcast(Lesson, Stage);
 }
 
-int32 UCampaignSubsystem::GetGenerationSeed(ECampaignMode Mode, ECampaignLesson Lesson, int32 Stage, int32 Seed)
+int32 UCampaignSubsystem::GetGenerationSeed(ECampaignMode Mode, ECampaignLesson Lesson, int32 Stage, int32 Seed, bool bPoolSequence)
 {
 	// Each stage's puzzle counter starts at 0, but every lesson and stage gets its own puzzles:
 	// a unique generator seed per (lesson, stage, counter). Campaign puzzles are flagged in bit 28, Master Mode
@@ -444,6 +485,10 @@ int32 UCampaignSubsystem::GetGenerationSeed(ECampaignMode Mode, ECampaignLesson 
 	const int32 NumMaster = GetMasterStages(Mode).Num();
 	if (Stage >= NumStages && NumMaster > 0)
 	{
+		// The first 20 counters address the compiled pool. Live generation starts after its 100 sampled seeds.
+		// The offline exporter passes false to sample that original contiguous range.
+		if (bPoolSequence && Seed >= FMasterPuzzlePool::PuzzlesPerStage)
+			Seed += FMasterPuzzlePool::SamplesPerStage - FMasterPuzzlePool::PuzzlesPerStage;
 		return (((Seed * NumMaster + (Stage - NumStages)) << 6) | (int32(Lesson) & 63)) | (1 << 28) | (1 << 27);
 	}
 	const int32 Seeds = ((Seed * NumStages + Stage) << 6) | (int32(Lesson) & 63);
@@ -452,7 +497,7 @@ int32 UCampaignSubsystem::GetGenerationSeed(ECampaignMode Mode, ECampaignLesson 
 
 int32 UCampaignSubsystem::GetGenerationCandidates(ECampaignMode Mode, int32 Stage)
 {
-	// Master puzzles can come out much easier than their size and difficulty suggest: pick the longest of a few
+	// Master difficulty is curated offline; after that pool, generate individual puzzles normally.
 	return Stage >= GetNumStagesFor(Mode) && GetMasterStages(Mode).Num() > 0 ? MasterCandidates : 1;
 }
 
@@ -583,6 +628,8 @@ FLessonPuzzleResult UCampaignSubsystem::FinishLessonPuzzle(UPuzzle* Puzzle)
 
 	Result.TotalPoints = Result.bMaster ? Progress.MasterPoints : Progress.Points;
 	LastResult = Result;
+	if (Result.bSolved && Result.bFirstFinish)
+		if (UPlayerStatsSubsystem* Stats = UPlayerStatsSubsystem::Get(this)) Stats->RecordPuzzle(Puzzle);
 
 	Save();
 	OnProgressChanged.Broadcast();
@@ -1118,7 +1165,10 @@ bool UCampaignSubsystem::TickPlayTime(float DeltaTime)
 	// The session puzzle is being played while PC_Happiness holds it (HappinessPuzzle: set when it starts or resumes,
 	// cleared on leaving it) and the puzzle screen's pause menu is closed. Solving it closes it (bPuzzleOpen).
 	// The time goes to disk with the next save, which every move makes.
-	if (!Data.bInSession || !Data.bPuzzleOpen)
+	const UPuzzleSlotSubsystem* Slots = UPuzzleSlotSubsystem::Get(this);
+	const EPuzzleSlot PlayingSlot = Slots ? Slots->GetPlayingSlot() : EPuzzleSlot::None;
+	const bool bLesson = PlayingSlot == EPuzzleSlot::Lessons || PlayingSlot == EPuzzleSlot::Campaign;
+	if (PlayingSlot == EPuzzleSlot::None || (bLesson && (!Data.bInSession || !Data.bPuzzleOpen)))
 	{
 		return true;
 	}
@@ -1136,8 +1186,25 @@ bool UCampaignSubsystem::TickPlayTime(float DeltaTime)
 	{
 		return true;
 	}
-	// A long frame (back from the background, a hitch) counts as one normal frame at most
-	GetMutableProgress(Data.SessionLesson).PlaySeconds += FMath::Min(DeltaTime, 0.25f);
+	UPuzzle* Puzzle = Cast<UPuzzle>(PuzzleProperty->GetObjectPropertyValue_InContainer(PC));
+	if (!Puzzle || Puzzle->IsCompleted())
+	{
+		return true;
+	}
+	// A long frame (back from the background, a hitch) counts as one normal frame at most.
+	const float Seconds = FMath::Clamp(DeltaTime, 0.f, 0.25f);
+	if (bLesson)
+	{
+		GetMutableProgress(Data.SessionLesson).PlaySeconds += Seconds;
+	}
+	else if (PlayingSlot == EPuzzleSlot::Daily)
+	{
+		if (UDailySubsystem* Daily = UDailySubsystem::GetInstance()) Daily->AddPlaySeconds(Seconds);
+	}
+	else if (PlayingSlot == EPuzzleSlot::FreePlay)
+	{
+		if (UFreePlaySubsystem* FreePlay = UFreePlaySubsystem::GetInstance()) FreePlay->AddPlaySeconds(Seconds);
+	}
 	return true;
 }
 

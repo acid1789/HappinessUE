@@ -13,8 +13,10 @@ public class Happiness : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG", "Slate", "SlateCore" });
 
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
+
 		// Ads (PloxTools AdMob, a Fab plugin installed in the engine)
-		PrivateDependencyModuleNames.AddRange(new string[] { "PloxToolsAdMob", "OnlineSubsystem", "Json", "Niagara", "NiagaraUIRenderer", "RenderCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "PloxToolsAdMob", "OnlineSubsystem", "Json", "JsonUtilities", "Niagara", "NiagaraUIRenderer", "RenderCore" });
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			// The ads code reads the screen's size and density from Java (FAndroidApplication)
@@ -25,7 +27,12 @@ public class Happiness : ModuleRules
 		else if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
 			// The daily puzzle reminder asks for notification permission itself (UDailyReminderSubsystem)
-			PublicFrameworks.Add("UserNotifications");
+			PublicFrameworks.AddRange(new string[] { "UserNotifications", "UIKit", "UniformTypeIdentifiers" });
+		}
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PublicSystemLibraries.Add("comdlg32.lib");
 		}
 
 		// Uncomment if you are using Slate UI

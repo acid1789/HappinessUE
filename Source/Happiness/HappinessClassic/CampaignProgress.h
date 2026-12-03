@@ -296,12 +296,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Campaign")
 	static FText GetStageDisplayName(int32 Stage);
 
-	/** Generator seed for a stage's Seed-th puzzle; distinct for every mode, lesson and stage */
-	static int32 GetGenerationSeed(ECampaignMode Mode, ECampaignLesson Lesson, int32 Stage, int32 Seed);
+	/** Generator seed for a stage's puzzle counter. Master counters 20+ skip the 100 offline samples; false samples raw seeds. */
+	static int32 GetGenerationSeed(ECampaignMode Mode, ECampaignLesson Lesson, int32 Stage, int32 Seed, bool bPoolSequence = true);
 
-	/** Puzzles UPuzzle::InitCampaign makes for a stage, keeping the one with the longest solve: MasterCandidates on Master Mode stages, else 1 */
+	/** Live generation makes one candidate; Master Mode starts with the offline top-20-of-100 pool. */
 	static int32 GetGenerationCandidates(ECampaignMode Mode, int32 Stage);
-	static constexpr int32 MasterCandidates = 3;
+	static constexpr int32 MasterCandidates = 1;
 
 	// ---- Progress ----
 
@@ -314,6 +314,9 @@ public:
 	/** Time spent on the lesson's puzzles in the current mode, all stages (FLessonProgress::PlaySeconds) */
 	UFUNCTION(BlueprintPure, Category = "Campaign")
 	float GetLessonPlaySeconds(ECampaignLesson Lesson) const;
+
+	/** All lesson time in the requested track; Campaign includes Master Mode. */
+	double GetTotalPlaySeconds(ECampaignMode Mode) const;
 
 	/** The stage that currently earns points, or the final once all points are earned */
 	UFUNCTION(BlueprintPure, Category = "Campaign")
@@ -544,9 +547,13 @@ public:
 	/** The running game's campaign, for code without a world context (the save game); null outside a game */
 	static UCampaignSubsystem* GetInstance() { return Instance.Get(); }
 
+	/** Fraction earned across all lessons in this mode, including its final; independent of the active mode. */
+	float GetCompletionFraction(ECampaignMode Mode, bool bMaster = false) const;
+
 	const FCampaignSaveData& GetSaveData() const { return Data; }
 
 private:
+	friend class FSaveTransfer;
 	struct FStage
 	{
 		int32 Size;
@@ -562,7 +569,7 @@ private:
 	FLessonProgress& GetMutableProgress(ECampaignLesson Lesson);
 	void Save();
 
-	/** Adds the frame's time to the session lesson's PlaySeconds while its puzzle is being played */
+	/** Counts active puzzle time in its mode (Lessons, Campaign, Daily or Free Play). */
 	bool TickPlayTime(float DeltaTime);
 	FTSTicker::FDelegateHandle PlayTimeTicker;
 

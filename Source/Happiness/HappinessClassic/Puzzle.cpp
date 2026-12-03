@@ -8,9 +8,10 @@
 #include "Clue.h"
 #include "PuzzleRow.h"
 #include "Hint.h"
+#include "UObject/StrongObjectPtr.h"
+#include "MasterPuzzlePool.h"
 
 
-#pragma optimize("", off)
 
 void UPuzzle::Init(int Seed, int Size, int Difficulty)
 {
@@ -18,6 +19,8 @@ void UPuzzle::Init(int Seed, int Size, int Difficulty)
 	m_iSize = Size;
 	m_iDifficulty = Difficulty;
 	m_bCampaign = false;
+	bUsedMasterSeedPool = false;
+	bStatsSolveRecorded = false;
 	m_Rating = -1.f;
 	m_HintsUsed = m_LessonHintsUsed = 0;
 
@@ -39,6 +42,8 @@ bool UPuzzle::InitCampaign(int Seed, int Size, int Difficulty, ECampaignLesson L
 	m_iSize = Size;
 	m_iDifficulty = Difficulty;
 	m_bCampaign = true;
+	bUsedMasterSeedPool = false;
+	bStatsSolveRecorded = false;
 	m_HintsUsed = m_LessonHintsUsed = 0;
 	m_CampaignLesson = Lesson;
 	m_bCampaignAllClues = bAllClueTypes;
@@ -48,15 +53,27 @@ bool UPuzzle::InitCampaign(int Seed, int Size, int Difficulty, ECampaignLesson L
 
 	m_Rand.Initialize(Seed);
 
+	int32 SourceSeed = 0;
+	if (bUseMasterPuzzlePool && bAllClueTypes && Candidates == FMasterPuzzlePool::Candidates
+		&& m_LessonClueBiasOverride < 0.f && m_LessonClueBias == CampaignClueBias
+		&& FMasterPuzzlePool::Find(Seed, Size, Difficulty, Lesson, SourceSeed))
+	{
+		// Keep m_iSeed as the stage's stable lookup seed for saves; regenerate just the selected candidate.
+		m_Rand.Initialize(SourceSeed);
+		bUsedMasterSeedPool = true;
+	}
+
 	// Keep generating from the same random stream until the lesson's clues are needed to solve the puzzle (Candidates
-	// times, keeping the one with the longest solve). Generate builds everything from the stream, so the best one is
-	// rebuilt from the stream as it was before it.
+	// times, keeping the one with the longest solve). Retain the winner so its clue reduction isn't repeated.
+	TArray<int> BestSolution;
+	TArray<FPuzzleRow> BestRows;
+	// Later candidates replace m_Clues; strong references keep the winner's clue objects alive until restored.
+	TArray<TStrongObjectPtr<UClue>> BestClues;
 	FRandomStream BestStream;
 	int32 BestSteps = -1;
 	int32 Found = 0;
 	for (int Attempt = 0; Attempt < 50 && Found < FMath::Max(Candidates, 1); Attempt++)
 	{
-		const FRandomStream Before = m_Rand;
 		Generate();
 
 		if (!RequiresLesson(Lesson))
@@ -71,15 +88,29 @@ bool UPuzzle::InitCampaign(int Seed, int Size, int Difficulty, ECampaignLesson L
 		if (Steps > BestSteps)
 		{
 			BestSteps = Steps;
-			BestStream = Before;
+			BestStream = After;
+			BestSolution = m_Solution;
+			BestRows = m_Rows;
+			BestClues.Reset(m_Clues.Num());
+			for (UClue* C : m_Clues)
+			{
+				BestClues.Emplace(C);
+			}
 		}
 	}
 
 	if (Found > 0)
 	{
 		m_Rand = BestStream;
-		Generate();
-		m_HintsUsed = m_LessonHintsUsed = 0;
+		m_Solution = MoveTemp(BestSolution);
+		m_Rows = MoveTemp(BestRows);
+		m_Clues.Reset(BestClues.Num());
+		for (const TStrongObjectPtr<UClue>& C : BestClues)
+		{
+			m_Clues.Add(C.Get());
+		}
+		BuildClueLists();
+		Reset();
 		m_Rating = -1.f;
 		return true;
 	}
@@ -481,6 +512,11 @@ void UPuzzle::AnalyzeAllClues()
 
 void UPuzzle::Reset()
 {
+	if (m_SolverRevisions)
+	{
+		for (int i = 0; i < m_iSize * (m_iSize + 1); i++)
+			++m_SolverRevisions[i];
+	}
 	for (FPuzzleRow& Row : m_Rows)
 	{
 		Row.Reset();
@@ -493,6 +529,7 @@ void UPuzzle::Reset()
 
 	ApplyAllGiven();
 
+	bStatsSolveRecorded = false;
 	// Restarting the puzzle starts over without hints
 	m_HintsUsed = m_LessonHintsUsed = 0;
 }
@@ -500,7 +537,9 @@ void UPuzzle::Reset()
 void UPuzzle::ResetBoard()
 {
 	const int32 HintsUsed = m_HintsUsed, LessonHintsUsed = m_LessonHintsUsed;
+	const bool WasStatsRecorded = bStatsSolveRecorded;
 	Reset();
+	bStatsSolveRecorded = WasStatsRecorded;
 	m_HintsUsed = HintsUsed;
 	m_LessonHintsUsed = LessonHintsUsed;
 }
@@ -611,6 +650,7 @@ void UPuzzle::SetFinalIconWithClue(UClue* TheClue, int Row, int Col, int Icon)
 			TheClue->m_iUseCount += 5;
 
 		m_Rows[Row].m_Cells[Col].m_iFinalIcon = Icon;
+		MarkSolverChange(Row, Icon);
 		if (m_bRecordingCollateral)
 			m_CollateralChanges.Add({ true, Row, Col, Icon, m_CollateralStep });
 
@@ -680,6 +720,7 @@ void UPuzzle::EliminateIconWithClue(UClue* TheClue, int Row, int Col, int Icon)
 			TheClue->m_iUseCount++;
 
 		Cell.m_bValues[Icon] = false;
+		MarkSolverChange(Row, Icon);
 		if (m_bRecordingCollateral)
 			m_CollateralChanges.Add({ false, Row, Col, Icon, m_CollateralStep });
 
@@ -1124,6 +1165,37 @@ void UPuzzle::SortCluesByLesson(TArray<UClue*>& Clues)
 
 bool UPuzzle::IsSolvableWith(const TArray<UClue*>& SortedClues)
 {
+	struct FClueRevisions
+	{
+		int Indices[3] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+		uint32 Last[3] = { MAX_uint32, MAX_uint32, MAX_uint32 };
+	};
+	TArray<uint32, TInlineAllocator<272>> Revisions;
+	TArray<FClueRevisions, TInlineAllocator<256>> ClueRevisions;
+	if (bUseClueDirtyTracking)
+	{
+		Revisions.SetNumZeroed(m_iSize * (m_iSize + 1));
+		ClueRevisions.SetNum(SortedClues.Num());
+		for (int i = 0; i < SortedClues.Num(); i++)
+		{
+			const UClue* C = SortedClues[i];
+			if (C->m_Type != eClueType::Vertical && C->m_Type != eClueType::Horizontal)
+				continue;
+
+			int Rows[3] = { C->m_iRow, C->m_iRow2, C->m_iRow3 };
+			int Icons[3] = { m_iSize, m_iSize, m_iSize };
+			// Constraint analyzers read only their slots' candidates and placements. Legacy analyzers can
+			// inspect other placements in these rows, so conservatively invalidate on any row change.
+			if (C->IsConstraintClue())
+				C->GetSlots(*this, Rows, Icons);
+			for (int Slot = 0; Slot < 3; Slot++)
+			{
+				if (Rows[Slot] >= 0 && Rows[Slot] < m_iSize)
+					ClueRevisions[i].Indices[Slot] = Rows[Slot] * (m_iSize + 1) + Icons[Slot];
+			}
+		}
+	}
+	TGuardValue<uint32*> TrackRevisions(m_SolverRevisions, bUseClueDirtyTracking ? Revisions.GetData() : nullptr);
 	for (FPuzzleRow& Row : m_Rows)
 		Row.Reset();
 
@@ -1144,10 +1216,32 @@ bool UPuzzle::IsSolvableWith(const TArray<UClue*>& SortedClues)
 		for (UClue* C : SortedClues)
 			UseBefore += C->m_iUseCount;
 
-		for (UClue* C : SortedClues)
+		for (int i = 0; i < SortedClues.Num(); i++)
 		{
-			if (C->m_Type == eClueType::Vertical || C->m_Type == eClueType::Horizontal)
-				C->Analyze(*this);
+			UClue* C = SortedClues[i];
+			if (C->m_Type != eClueType::Vertical && C->m_Type != eClueType::Horizontal)
+				continue;
+			if (bUseClueDirtyTracking)
+			{
+				FClueRevisions& Cached = ClueRevisions[i];
+				bool bDirty = false;
+				for (int Slot = 0; Slot < 3; Slot++)
+				{
+					const int Index = Cached.Indices[Slot];
+					if (Index != INDEX_NONE && Cached.Last[Slot] != Revisions[Index])
+						bDirty = true;
+				}
+				if (!bDirty)
+					continue;
+				// Capture before Analyze: deductions made by this clue must keep it dirty for the next pass.
+				for (int Slot = 0; Slot < 3; Slot++)
+				{
+					const int Index = Cached.Indices[Slot];
+					if (Index != INDEX_NONE)
+						Cached.Last[Slot] = Revisions[Index];
+				}
+			}
+			C->Analyze(*this);
 		}
 
 		int UseAfter = 0;
@@ -1723,7 +1817,6 @@ int32 UPuzzle::GetCampaignScore() const
 	return 3 - (bHints ? 1 : 0) - (bLessonHints ? 1 : 0);
 }
 
-// Restore optimization so the "off" above doesn't carry into the next file of a unity build
 namespace
 {
 	bool SameRows(const TArray<FPuzzleRow>& A, const TArray<FPuzzleRow>& B)
@@ -2088,5 +2181,3 @@ void UPuzzle::BeginDestroy()
 	}
 	Super::BeginDestroy();
 }
-
-#pragma optimize("", on)

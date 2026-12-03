@@ -18,7 +18,7 @@ class UWidget;
  * once its score has been tallied (the end screens call Offer), with fireworks over it. Redeem Later closes it, back to
  * the end screen (the token is already the player's, saved when it was won). Redeem Now opens the icon sets screen
  * over the end screen (no interstitial), on the first set the token can unlock; closing that goes back to the end screen.
- * Built in code, in the confirm dialog's garden plaque style.
+ * Built in code with dedicated blue-and-gold token reward artwork.
  */
 UCLASS()
 class HAPPINESS_API UIconSetTokenPopup : public UUserWidget
@@ -60,10 +60,7 @@ private:
 
 	void HandleSetsClosed();
 
-	UPROPERTY() TObjectPtr<UTexture2D> PlaqueTexture;
-	UPROPERTY() TObjectPtr<UTexture2D> ConfirmTexture;
-	UPROPERTY() TObjectPtr<UTexture2D> ButtonTexture;
-	UPROPERTY() TObjectPtr<UTexture2D> GemTexture;
+	UPROPERTY() TObjectPtr<UTexture2D> RewardTexture;
 	UPROPERTY() TObjectPtr<UFont> PlaqueFont;
 	UPROPERTY() TObjectPtr<USoundBase> RewardSound;
 	UPROPERTY() TObjectPtr<USoundBase> AcceptSound;

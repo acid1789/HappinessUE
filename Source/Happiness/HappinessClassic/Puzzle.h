@@ -181,8 +181,17 @@ public:
 	UPROPERTY(BlueprintReadOnly)
 	int32 m_HintsUsed = 0;
 
+	/** Runtime guard: multiple end-screen score requests count one solve. */
+	bool bStatsSolveRecorded = false;
+
 	UPROPERTY(BlueprintReadOnly)
 	int32 m_LessonHintsUsed = 0;
+
+	// Testing: the Puzzle commandlet's -nodirtyclues compares generation with the original full-scan solver.
+	bool bUseClueDirtyTracking = true;
+	// The commandlet bypasses the compiled pool when building or comparing its entries.
+	bool bUseMasterPuzzlePool = true;
+	bool bUsedMasterSeedPool = false;
 
 	FRandomStream m_Rand;
 
@@ -194,7 +203,7 @@ public:
 
 	// Campaign puzzle: only clue types from Lesson and earlier lessons, and it can't be solved without Lesson's clues.
 	// Difficulty sets the givens and extra clues as usual. Returns false if no such puzzle was found (e.g. Between on 3x3).
-	// Candidates > 1 (Master Mode stages): makes that many such puzzles from the seed and keeps the one whose solve
+	// Candidates > 1: makes that many such puzzles from the seed and keeps the one whose solve
 	// takes the most deductions (ComputeRating's Steps); the same seed always gives the same puzzle.
 	UFUNCTION(BlueprintCallable)
 	bool InitCampaign(int Seed, int Size, int Difficulty, ECampaignLesson Lesson, bool bAllClueTypes = false, int Candidates = 1);
@@ -397,6 +406,17 @@ private:
 	void AnalyzeAllClues();
 
 	void OptimizeClues();
+
+	// Only active inside IsSolvableWith: per-row/icon revisions, followed by a whole-row revision.
+	uint32* m_SolverRevisions = nullptr;
+	void MarkSolverChange(int Row, int Icon)
+	{
+		if (m_SolverRevisions)
+		{
+			++m_SolverRevisions[Row * (m_iSize + 1) + Icon];
+			++m_SolverRevisions[Row * (m_iSize + 1) + m_iSize];
+		}
+	}
 
 	// Sort clues easiest campaign lesson first
 	static void SortCluesByLesson(TArray<UClue*>& Clues);

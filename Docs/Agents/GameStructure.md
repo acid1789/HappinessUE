@@ -14,7 +14,7 @@ goes on as if there were none: Daily starts over, Free Play opens its settings, 
 | **Free Play** | Any size 3–8 and difficulty, with a choice of clue types. Scored with EXP against a par time; EXP fills the player's level: ln(level + 3) × 1000 + 20 × (level − 1) to the next one (`UCampaignEndScreenWidget::GetExpForNextLevel`, which the Free Play end screen's `ExpForNextLevel` calls too). | `UFreePlaySubsystem` (`HappinessClassic/FreePlaySettings.*`) |
 | **Lessons** | A tree of clue-type lessons (`WBP_CampaignTree`). Each lesson: 3x3 Easy, 3x3 Normal, 4x4 Easy, 4x4 Normal, then a 4x4 Hard final. Points per puzzle (3, minus hints) unlock stages. The end screens' Next Puzzle (`UCampaignSubsystem::PrepareNextLessonPuzzle`) plays the stage that currently earns points, but after a replay of another stage (`FLessonPuzzleResult::bReplay`, also in Campaign and Master Mode) that same stage again; the Next label follows. | `UCampaignSubsystem` (`HappinessClassic/CampaignProgress.*`), tree in `CampaignTree.cpp` |
 | **Campaign** | Unlocked by completing every lesson. The same tree on bigger boards: per clue 4×5x5 Normal, 5x5 Hard, 4×6x6 Normal, 6x6 Hard, 4×7x7 Normal, 7x7 Hard, then an 8x8 Easy final. One step per solved puzzle; scored with EXP like Free Play. | Same subsystem, `ECampaignMode::Campaign` |
-| **Master Mode** | Per clue, once its Campaign final is cleared: 4×8x8 Normal, then 4×8x8 Hard. Stages 7 and 8 of the clue's track (`GetFirstMasterStage()`), with their own count (`FLessonProgress::MasterPoints`) that doesn't affect Campaign progression. Each Master puzzle is the best of `UCampaignSubsystem::MasterCandidates` (3) generated from its seed: `UPuzzle::InitCampaign` keeps the one whose solve takes the most deductions (`ComputeRating().Steps`), as plain generation can give Master puzzles far easier than their size suggests. No hints or Fix Puzzle (`UCampaignSubsystem::AreAssistsAllowed`): the button panel (`UI/ButtonPanelWidget`) disables the hint and fix buttons and stops the hint button's wiggle, and the pause menu fades and disables Fix Puzzle. | Same subsystem (`IsMasterStage`, `GetCurrentMasterStage`, ...) |
+| **Master Mode** | Per clue, once its Campaign final is cleared: 4×8x8 Normal, then 4×8x8 Hard. Stages 7 and 8 of the clue's track (`GetFirstMasterStage()`), with their own count (`FLessonProgress::MasterPoints`) that doesn't affect Campaign progression. The first 20 puzzles of each clue/stage come from `MasterPuzzlePool`: the 20 hardest of 100 individual offline candidates, ranked by `ComputeRating().Steps`, then rating. The compiled pool stores only 760 32-bit generation seeds (3,040 bytes); selecting one regenerates that one candidate, including reduction and rating. Solutions, clues and ratings are not shipped in the pool. `FLessonProgress::NextSeed` advances on a solve as before; after counter 19, live single-candidate generation resumes outside the 100 sampled seeds. Existing saved puzzles and progress counters keep their format. No hints or Fix Puzzle (`UCampaignSubsystem::AreAssistsAllowed`): the button panel (`UI/ButtonPanelWidget`) disables the hint and fix buttons and stops the hint button's wiggle, and the pause menu fades and disables Fix Puzzle. | Same subsystem (`IsMasterStage`, `GetCurrentMasterStage`, ...) |
 
 `UCampaignSubsystem::GetMode()` says which track the tree, popup and end screens are showing; the stage
 functions (`GetNumStages`, `GetStageSize`, `GetMaxPoints`, ...) follow it.
@@ -142,6 +142,11 @@ set for sale offers Redeem instead of Buy: `UIconSetSubsystem::RedeemToken` unlo
 `IsUnlocked` like a store purchase), turns it on and takes a token. Test on PC: `Happiness.IconSets.SimulateStore 1`,
 `Happiness.IconSets.ForceToken` (the next solve wins one), `Happiness.IconSets.Tokens <n>`.
 
+The token reward popup uses dedicated option A artwork (`/Game/General/Textures/T_IconSetTokenRewardA`):
+a blue-and-gold four-tile token on the cream garden plaque, with live title, +1, explanatory text and button labels.
+`/Game/Happiness/UI/PAL_IconSetTokenArt` always cooks this native-loaded texture. Source art and the visual render
+are in `output/imagegen/icon-set-token-reward-a-production-v1.png` and `icon-set-token-reward-a-render.png`.
+
 The player can turn unlocked sets off on the icon sets screen (`UI/IconSetsPanel`, from the player info), down to
 `UIconSetSubsystem::MinEnabledSets` (8, the biggest puzzle's rows). The sets turned off (their Ids) are saved in
 `FIconSetSaveData` (`UHappinessSaveGame::IconSetChoices`; not `IconSets`, which is SG_Happiness's own variable). The player collection keeps every unlocked set, on or off, so a
@@ -175,7 +180,7 @@ in `DefaultGame.ini`), using the engine's local notifications (`UBlueprintPlatfo
 on coming back to the foreground and on `UDailySubsystem::OnChanged`, so a solved day gets no reminder and reminders
 stop a week after the app was last opened. The first one says "Keep your N-day streak going!" while the streak is
 still going. With a streak of 8+ days (`EveningMinStreak`) it also schedules an evening reminder at
-20:00 (`EveningHour`) on the next day not yet solved; solving that day reschedules and drops it. Permission is asked once, after the first daily solve (`bAskedPermission` in GameUserSettings): iOS asks
+20:00 (`EveningHour`) on the next day not yet solved; solving that day reschedules and drops it. Permission is asked once, on the first game launch (`bAskedPermission` in GameUserSettings): iOS asks
 itself (alerts and sound, no push); Android 13+ asks for `POST_NOTIFICATIONS` through
 `AndroidThunkJava_Happiness_RequestNotifications` in `Happiness_UPL.xml`, which also declares the permission.
 `bRestoreNotificationsOnReboot` brings Android's back after a restart.
@@ -306,3 +311,66 @@ no rules subject, and Game Basics (VerticalTwo, which teaches the game itself), 
 Campaign/Lessons puzzle slots keep the board's original `FCampaignSaveData::OpenSeed`, not the stage's advanced `NextSeed`. Once completion advances the stage seed and closes the puzzle, its end-screen snapshot is inactive even if undo/solution capture is unavailable; leaving an unfinished session remains resumable. Resume also rejects older finished-session slots mislabeled with `OpenSeed + 1`. Regression check: `Tools/puzzle.sh -saveresume` (in-memory serialization; no player save writes).
 
 The shared Campaign tree heading is mode-aware (`UCampaignTreeWidget::RefreshHeading`): Lessons keeps its designer brush; Campaign uses `T_CampaignHeading` in the same title slot. The latter is explicitly cooked via `PAL_LoadedByCode`. Render either mode with `RenderWidget`'s `PreviewTreeMode` (0 Lessons, 1 Campaign), without changing live progression.
+
+
+### Portable save backups
+
+Player Info has Import Save / Export Save buttons (`UI/PlayerInfoPanel`, `HappinessClassic/SaveTransfer.*`).
+Backups are `.happiness` files: raw DEFLATE of UTF-8 JSON, without a ZIP or zlib header. Both compressed
+and expanded data are limited to 8 MB; truncated streams and trailing bytes are rejected. Internally the
+version-1 JSON document identifies itself as `HappinessSave` and contains the main save plus all four
+mode slots (missing slots are explicit nulls). Import decompresses and validates the entire document first, asks for confirmation in Player Info,
+backs up existing slot files under `Saved/SaveBackups/<timestamp-guid>/`, and restores old bytes if a write fails.
+Serialization uses `UHappinessSaveGame::bTransferIO` so it cannot overwrite imported data with the live
+subsystems or accidentally copy a puzzle into a different mode's slot. After import, live subsystem data
+is replaced and the current map reloads to refresh the controller's level/experience and menu state.
+Ad removal and purchased Streak Saver inventory remain local/store-controlled; importing does not grant them.
+
+`SaveFileDialog.*` uses Windows file dialogs. On mobile, export shares a temporary `.happiness` attachment
+through the native share sheet; import uses Android's Storage Access Framework or the iOS Files picker.
+Android shares through a non-exported FileProvider with temporary read permission, restricted to
+`cache/happiness_save_exports/` (`Android/happiness_save_paths.xml`, registered in `Happiness_UPL.xml`).
+Base64 is only the JNI transport; it is not written in the file. iPad's share sheet has a popover anchor.
+Temporary exports stay available for receivers that read after the share UI closes. Android's success message
+means the file is ready to share, not proof that a recipient saved/uploaded it. Mobile sharing needs device validation.
+There is currently no signature or encryption: field validation rejects invalid data, but does not prevent
+someone editing valid progression values. Backups from before new required save fields may need a future
+format migration rather than silently accepting incomplete data.
+
+Targeted in-memory tests: `Tools/puzzle.sh -savetransfer`. They do not touch the player's save files.
+
+
+### Player statistics
+
+Player Info's Stats button opens `UI/StatsPanel`, a native garden panel with a vertical scroll box.
+`Refresh` adds label/value rows in display order; add future stats there without changing the scroll layout.
+Completion uses `UPlayerStatsSubsystem::GetCompletion` (also used by Player Info): Lessons 10%, Campaign 50%,
+Mastery 30%, unlocked icon sets 10%. Total playtime sums the four existing mode timers; Campaign includes Master.
+Longest Streak is `FDailySaveData::BestStreak`.
+
+`HappinessClassic/PlayerStats.*` keeps lifetime counters in `UHappinessSaveGame::Statistics`. It migrates the
+previously recorded `FFreePlaySaveData::SolvedPuzzles` and tokens held plus redeemed sets. Historical lesson
+solve counts, interstitial counts and banner time were not recorded and cannot be reconstructed. Thereafter,
+all solved Lesson/Campaign/Master/Free Play/Daily plays count. `UPuzzle::bStatsSolveRecorded` prevents duplicate
+end-screen scoring requests (Campaign also asks for Free Play scoring); Init/InitCampaign/Restart reset it,
+while the internal ResetBoard preserves it. Failed/unfinished boards do not count; played-again solves do.
+Only token rewards (RollForToken) increase Tokens Collected; spending tokens does not reduce it.
+
+Interstitials count once on the plugin's Started callback, not load, request, failure, or timeout. Banner time
+counts only after ShowBanner's success callback, while requested, focused, and no interstitial covers it.
+Long frame deltas are capped at 0.25 s; hiding the banner flushes accumulated time. These ad callbacks need
+phone testing; desktop previews do not simulate ad views.
+
+Statistics participate in binary saves and compressed portable backups; import replaces the live counters.
+Older portable backups missing Statistics remain importable and use the same migration on restore.
+Targeted in-memory tests: `Tools/puzzle.sh -playerstats` and `Tools/puzzle.sh -savetransfer`.
+
+
+Player Info now uses the expanded option-A cabinet: `T_PlayerInfoCabinetA` at 1500x800 design units,
+with twelve live reward gems in two rows on the left, Options/Game Rules/Icon Sets/Stats in a 2x2 grid
+on the right, and two full-width-area Import/Export buttons in a separate footer. Icons and frames are
+painted; all captions, completion text, gem unlock states and hit targets stay live in `UPlayerInfoPanel`.
+Transfer status temporarily replaces the completion line in the header and clears when the panel reopens.
+The tightly cropped source is `output/imagegen/player-info-option-a-production-v1.png`.
+Its dedicated always-cook label is `/Game/Happiness/UI/PAL_PlayerInfoArt`;
+the existing PrimaryAssetLabel scan covers this UI directory.

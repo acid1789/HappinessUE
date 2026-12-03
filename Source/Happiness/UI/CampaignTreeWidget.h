@@ -344,6 +344,10 @@ private:
 
 	void RefreshNodeStates();
 	void RefreshOverallStatus();
+	void RefreshPlayTime();
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TotalPlayTime;
+	int64 LastPlaySeconds = -1;
+	bool bLastTimeCampaign = false;
 	int32 GetCurrentColumn() const;
 	UButton* FindNode(ECampaignLesson Lesson) const;
 

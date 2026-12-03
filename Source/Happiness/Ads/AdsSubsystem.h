@@ -133,6 +133,7 @@ private:
 	bool bBannerLoading = false;
 	bool bBannerReady = false;
 	bool bBannerShown = false;
+	bool bBannerVisible = false;
 	FIntPoint BannerShownAt = FIntPoint(-1, -1);
 	double LastBannerRequest = 0.0;
 	double NextBannerLoad = 0.0;

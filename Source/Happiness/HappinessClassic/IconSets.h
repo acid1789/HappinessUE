@@ -147,6 +147,9 @@ public:
 	/** The sets the icon sets screen shows: the default ones, then each unlockable one that is unlocked or not hidden */
 	TArray<FIconSetEntry> GetEntries() const;
 
+	/** Unlocked fraction, including hidden rewards and disabled sets; excludes Coming Soon sets. */
+	float GetCompletionFraction() const;
+
 	/** How many unlocked sets are on */
 	int32 GetNumEnabled() const;
 
@@ -202,6 +205,7 @@ public:
 	void SetBorrowedSets(const TArray<FName>& Ids);
 
 private:
+	friend class FSaveTransfer;
 	/** Rebuild the player's collection's sets: the default ones, then the unlocked ones */
 	UFUNCTION()
 	void Refresh();

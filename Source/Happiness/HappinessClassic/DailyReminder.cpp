@@ -116,10 +116,8 @@ void UDailyReminderSubsystem::Reschedule()
 	const UDailySubsystem* Daily = GetGameInstance() ? GetGameInstance()->GetSubsystem<UDailySubsystem>() : nullptr;
 	const bool bTodaySolved = Daily && Daily->IsTodaySolved();
 	const int32 Streak = Daily ? Daily->GetStreak() : 0;
-	if (bTodaySolved)
-	{
-		RequestPermissionOnce();
-	}
+	// Initialize calls Reschedule on the first launch; permission does not require playing a daily.
+	RequestPermissionOnce();
 
 	UBlueprintPlatformLibrary::ClearAllLocalNotifications();
 	const FDateTime Now = FDateTime::Now();
